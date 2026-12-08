@@ -91,6 +91,11 @@ def test_ollama_and_openai_keep_endpoint_and_context_window():
     assert openai.context_window == 4096
 
 
+def test_whitespace_only_openai_endpoint_is_rejected():
+    with pytest.raises(LLMClientConfigError, match="endpoint must be a non-empty URL"):
+        _build("openai", api_endpoint="   ")
+
+
 def test_provider_name_is_case_insensitive():
     assert isinstance(_build("Gemini"), GeminiProvider)
 

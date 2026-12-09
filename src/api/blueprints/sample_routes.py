@@ -96,6 +96,8 @@ def _extract_plain_text(file_path: str, file_type: str) -> str:
         return _extract_docx_text(file_path)
     if ft == "pdf":
         return _extract_pdf_text(file_path)
+    if ft == "fb2":
+        return _extract_fb2_text(file_path)
     raise ValueError(f"Unsupported file type for sampling: {file_type}")
 
 
@@ -155,6 +157,20 @@ def _extract_pdf_text(file_path: str) -> str:
     from src.core.pdf import extract_pdf_text
 
     return extract_pdf_text(file_path)
+
+
+def _extract_fb2_text(file_path: str) -> str:
+    """Concatenate the text of every translatable FB2 block, one per paragraph."""
+    from src.core.fb2.document import Fb2Error, parse_fb2
+
+    with open(file_path, "rb") as f:
+        data = f.read()
+    try:
+        document = parse_fb2(data)
+    except Fb2Error as exc:
+        raise ValueError(f"Invalid FB2 file: {exc}") from exc
+    parts = ("".join(block.element.itertext()).strip() for block in document.blocks)
+    return "\n\n".join(part for part in parts if part)
 
 
 def _load_source_units(file_path: str, file_type: str) -> List[Dict[str, str]]:

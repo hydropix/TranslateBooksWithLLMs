@@ -3,7 +3,7 @@
   "subtitle": "Vergleiche mehrere LLM-Konfigurationen Seite an Seite anhand einiger Auszüge aus deinem Buch — ohne vollständige Übersetzung.",
 
   "drop_file_title": "Buch zum Sampeln ablegen",
-  "drop_file_support": "Unterstützt TXT, EPUB, SRT, DOCX und PDF",
+  "drop_file_support": "Unterstützt TXT, MD, EPUB, SRT, DOCX, PDF und FB2",
   "selected_file": "Ausgewähltes Buch",
   "remove_file": "Dieses Buch entfernen und ein anderes wählen",
 

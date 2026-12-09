@@ -748,7 +748,7 @@ function iconForFileType(ft) {
     if (ext === 'srt')  return 'closed_caption';
     if (ext === 'docx') return 'description';
     if (ext === 'pdf')  return 'picture_as_pdf';
-    if (ext === 'txt')  return 'article';
+    if (ext === 'txt' || ext === 'md' || ext === 'pgn') return 'article';
     return 'description';
 }
 

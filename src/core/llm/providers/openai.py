@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 from src.config import OLLAMA_NUM_CTX
 
 from ..base import LLMRequest
+from ..exceptions import LLMClientConfigError
 from ..policy import RetryPolicy
 from ..utils.context_detection import ContextDetector
 from .openai_chat import OpenAIChatProvider
@@ -55,18 +56,18 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
     @staticmethod
     def _normalize_endpoint(endpoint: str) -> str:
         """
-        Normalize API endpoint URL for OpenAI-compatible APIs.
+        Trim pasted API endpoints and expand OpenAI-compatible /v1 URLs.
 
         Adds '/chat/completions' when the URL ends with '/v1' or '/v1/':
         - http://localhost:11434/v1 -> http://localhost:11434/v1/chat/completions
         - https://api.example.com/v1/ -> https://api.example.com/v1/chat/completions
-        Any other path is kept as the user wrote it.
+        Preserve other endpoint paths.
         """
         if not endpoint:
             return endpoint
-        endpoint = endpoint.rstrip('/')
-        if endpoint.endswith('/v1/chat/completions'):
-            return endpoint
+        endpoint = endpoint.strip().rstrip('/')
+        if not endpoint:
+            raise LLMClientConfigError("The OpenAI-compatible API endpoint must be a non-empty URL.")
         if endpoint.endswith('/v1'):
             return endpoint + '/chat/completions'
         return endpoint

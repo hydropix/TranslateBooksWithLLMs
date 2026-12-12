@@ -23,6 +23,8 @@ Runs models locally on your machine.
 | 16-24 GB | `qwen3:30b-instruct` | 19 GB |
 | 48+ GB | `qwen3:235b` | 142 GB |
 
+Leave VRAM for context as well as model weights. [Qwen3 14B at Q4_K_M](https://nocthost.com/tools/llm-memory-calculator/qwen3-14b) is estimated to use about 11 GB of VRAM at 4K context and about 15 GB at 32K.
+
 Browse models: [ollama.com/search](https://ollama.com/search)
 
 ### Cloud models

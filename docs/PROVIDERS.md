@@ -150,7 +150,11 @@ model's default.
 Reasoning is an advanced opt-in: set `REASONING_EFFORT` to `low`, `medium` or `high` in `.env`, or use
 Settings > Provider & Defaults > Reasoning effort (advanced) in the web UI. The level is sent when the model
 lists it (for optional and mandatory models alike); otherwise TBL logs a warning and falls back to the default
-behavior above. The same setting applies to OpenAI GPT-5.5 or later.
+behavior above.
+
+OpenAI GPT-5.5 or later follow the same rule. Left Off, TBL sends `reasoning_effort: "none"` instead of
+leaving the model at its own default; if the model rejects that value, it steps down to `minimal`, then
+`low`, and remembers the accepted level for the rest of the run. A level you set explicitly is sent as is.
 
 > **Warning:** reasoning rarely improves translation and can make it worse (paraphrasing, dropped text,
 > broken formatting). Reasoning tokens are billed as output, so cost and translation time can grow several

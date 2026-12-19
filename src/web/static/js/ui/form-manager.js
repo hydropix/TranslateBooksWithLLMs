@@ -333,6 +333,15 @@ export const FormManager = {
                 }
             }
 
+            // Reasoning effort (advanced, opt-in; unknown values fall back to Off)
+            if (typeof config.reasoning_effort === 'string') {
+                const reasoningSelect = DomHelpers.getElement('reasoningEffort');
+                if (reasoningSelect) {
+                    reasoningSelect.value = ['low', 'medium', 'high'].includes(config.reasoning_effort)
+                        ? config.reasoning_effort : '';
+                }
+            }
+
             // Failure report default (issue #232)
             if (typeof config.write_failure_report === 'boolean') {
                 const failureReportCheckbox = DomHelpers.getElement('failureReport');

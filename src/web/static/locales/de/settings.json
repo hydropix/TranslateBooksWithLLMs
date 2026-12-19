@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "Abschnittsgröße (Tokens)",
   "max_tokens_per_chunk_input_title": "Maximale Anzahl an Quelltext-Tokens, die in einem einzelnen Abschnitt an das LLM gesendet werden",
   "max_tokens_per_chunk_help": "Wie viel Quelltext in eine LLM-Anfrage geht. Größere Abschnitte bedeuten weniger Anfragen, besseren Lesefluss über Absätze hinweg und geringere Kosten, aber ein höheres Risiko, dass das Modell Text zusammenfasst oder auslässt. Es gibt keine Obergrenze, nur diese Einschränkungen: Das Modell benötigt etwa <code>550 + (Abschnittsgröße × 3)</code> Tokens Kontextfenster, und ein fehlgeschlagener Abschnitt wird vollständig wiederholt. Empfohlener Bereich: <strong>450</strong> (Standard, am sichersten) bis <strong>800</strong> für tag-lastige EPUB/DOCX, bis zu <strong>1500-2000</strong> für einfache Prosa auf einem Cloud-Modell mit großem Kontext. Tatsächliche Abschnitte liegen im Mittel bei etwa 80 % dieses Werts.",
+  "reasoning_effort_label": "Reasoning-Aufwand (erweitert)",
+  "reasoning_effort_off": "Aus (empfohlen)",
+  "reasoning_effort_low": "Niedrig",
+  "reasoning_effort_medium": "Mittel",
+  "reasoning_effort_high": "Hoch",
+  "reasoning_effort_warning": "Reasoning verbessert die Übersetzung selten und kann sie verschlechtern: Das Modell kann umschreiben, Text auslassen oder die Formatierung zerstören. Reasoning-Tokens werden als Ausgabe abgerechnet, daher können Kosten und Übersetzungsdauer um ein Mehrfaches steigen. Lassen Sie es ausgeschaltet, es sei denn, Sie haben beides an Ihrem eigenen Buch verglichen.",
+  "reasoning_effort_help": "Gilt für OpenRouter-Modelle mit Reasoning-Unterstützung und für OpenAI GPT-5.5 oder neuer. „Aus“ schaltet Reasoning ab, wo das Modell es erlaubt; Modelle, die immer Reasoning nutzen, verwenden ihre niedrigste Stufe.",
 
   "translation_options": "Übersetzungsoptionen",
   "post_processing": "Nachbearbeitung",

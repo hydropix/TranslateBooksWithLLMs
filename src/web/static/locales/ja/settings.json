@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "チャンクサイズ（トークン）",
   "max_tokens_per_chunk_input_title": "1 つのチャンクで LLM に送信するソーステキストの最大トークン数",
   "max_tokens_per_chunk_help": "1 回の LLM リクエストに含めるソーステキストの量です。チャンクを大きくするとリクエスト数が減り、段落間の流れが良くなり、コストも下がりますが、モデルが文章を要約したり飛ばしたりするリスクが高まります。上限はなく、制約は次の 2 点だけです。モデルにはおよそ <code>550 +（チャンクサイズ × 3）</code> トークンのコンテキストウィンドウが必要で、失敗したチャンクは丸ごと再試行されます。推奨範囲：<strong>450</strong>（既定値、最も安全）、タグの多い EPUB/DOCX では <strong>800</strong>、大きなコンテキストを持つクラウドモデルでの平文散文なら <strong>1500〜2000</strong> まで。実際のチャンクは平均でこの値の約 80% になります。",
+  "reasoning_effort_label": "推論の強度（詳細設定）",
+  "reasoning_effort_off": "オフ（推奨）",
+  "reasoning_effort_low": "低",
+  "reasoning_effort_medium": "中",
+  "reasoning_effort_high": "高",
+  "reasoning_effort_warning": "推論が翻訳の品質を高めることはまれで、むしろ悪化させることがあります。モデルが言い換えたり、文章を省略したり、書式を崩したりする可能性があります。推論トークンは出力として課金されるため、コストと翻訳時間が数倍に増えることがあります。ご自身の本で両方を比較した場合を除き、オフのままにしてください。",
+  "reasoning_effort_help": "推論に対応する OpenRouter のモデルと、OpenAI GPT-5.5 以降に適用されます。「オフ」はモデルが許す場合に推論を無効にします。常に推論するモデルは最低レベルを使用します。",
 
   "translation_options": "翻訳オプション",
   "post_processing": "後処理",

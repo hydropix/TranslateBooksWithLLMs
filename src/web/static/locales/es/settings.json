@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "Tamaño de fragmento (tokens)",
   "max_tokens_per_chunk_input_title": "Número máximo de tokens de texto fuente enviados al LLM en un solo fragmento",
   "max_tokens_per_chunk_help": "Cantidad de texto fuente que se envía en una solicitud al LLM. Fragmentos más grandes suponen menos solicitudes, mejor fluidez entre párrafos y menor coste, pero mayor riesgo de que el modelo condense u omita texto. No hay límite superior, solo estas restricciones: el modelo necesita aproximadamente <code>550 + (tamaño del fragmento × 3)</code> tokens de ventana de contexto, y un fragmento fallido se reintenta por completo. Rango sugerido: <strong>450</strong> (predeterminado, el más seguro) hasta <strong>800</strong> para EPUB/DOCX con muchas etiquetas, y hasta <strong>1500-2000</strong> para prosa simple en un modelo en la nube de contexto amplio. Los fragmentos reales promedian alrededor del 80 % de este valor.",
+  "reasoning_effort_label": "Esfuerzo de razonamiento (avanzado)",
+  "reasoning_effort_off": "Desactivado (recomendado)",
+  "reasoning_effort_low": "Bajo",
+  "reasoning_effort_medium": "Medio",
+  "reasoning_effort_high": "Alto",
+  "reasoning_effort_warning": "El razonamiento rara vez mejora la traducción y puede empeorarla: el modelo puede parafrasear, omitir texto o romper el formato. Los tokens de razonamiento se facturan como salida, así que el coste y el tiempo de traducción pueden multiplicarse varias veces. Déjalo desactivado salvo que hayas comparado ambos con tu propio libro.",
+  "reasoning_effort_help": "Se aplica a los modelos de OpenRouter que admiten razonamiento y a OpenAI GPT-5.5 o posterior. «Desactivado» apaga el razonamiento cuando el modelo lo permite; los modelos que siempre razonan usan su nivel más bajo.",
 
   "translation_options": "Opciones de traducción",
   "post_processing": "Post-procesamiento",

@@ -101,33 +101,34 @@ def test_mandatory_without_effort_list_keeps_the_default():
     assert provider._pick_reasoning_override(MANDATORY_BUDGET_ONLY) == {}
 
 
-def test_mandatory_model_honours_a_supported_reasoning_effort(monkeypatch):
-    # Issue #383: users who want more thinking on a mandatory model can ask for it.
+@pytest.mark.parametrize("model_info", [GLM_53_PRIME, DEEPSEEK_V41_FLASH])
+def test_opted_in_effort_is_sent_for_mandatory_and_optional_models(monkeypatch, model_info):
+    # Opt-in via REASONING_EFFORT: the level is sent whenever the model lists it.
     from src import config
     monkeypatch.setattr(config, "REASONING_EFFORT", "high")
-    provider = _provider(GLM_53_PRIME["id"])
-    assert provider._pick_reasoning_override(GLM_53_PRIME) == {"effort": "high"}
+    provider = _provider(model_info["id"])
+    assert provider._pick_reasoning_override(model_info) == {"effort": "high"}
 
 
 @pytest.mark.parametrize("effort, model_info, expected", [
-    ("medium", GLM_53_PRIME, {"effort": "low"}),         # level not listed by the model
-    ("none", PERCEPTRON_MK15, {"effort": "minimal"}),    # never valid when mandatory
+    ("medium", GLM_53_PRIME, {"effort": "low"}),            # not listed: lowest (mandatory)
+    ("medium", DEEPSEEK_V41_FLASH, {"enabled": False}),     # not listed: reasoning off
+    ("none", PERCEPTRON_MK15, {"effort": "minimal"}),       # "none" is not an opt-in
+    ("none", DEEPSEEK_V41_FLASH, {"enabled": False}),
+    (" NONE ", DEEPSEEK_V41_FLASH, {"enabled": False}),
 ])
-def test_mandatory_model_falls_back_to_lowest_when_effort_is_unusable(
-        monkeypatch, effort, model_info, expected):
+def test_unusable_or_none_effort_keeps_the_default(monkeypatch, effort, model_info, expected):
     from src import config
     monkeypatch.setattr(config, "REASONING_EFFORT", effort)
     provider = _provider(model_info["id"])
     assert provider._pick_reasoning_override(model_info) == expected
 
 
-def test_reasoning_effort_does_not_turn_reasoning_back_on(monkeypatch):
-    # Optional-reasoning models stay disabled: REASONING_EFFORT only picks the
-    # level where reasoning cannot be turned off.
+def test_effort_is_normalised(monkeypatch):
     from src import config
-    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    monkeypatch.setattr(config, "REASONING_EFFORT", " High ")
     provider = _provider(DEEPSEEK_V41_FLASH["id"])
-    assert provider._pick_reasoning_override(DEEPSEEK_V41_FLASH) == {"enabled": False}
+    assert provider._pick_reasoning_override(DEEPSEEK_V41_FLASH) == {"effort": "high"}
 
 
 def _catalog_of(*entries):
@@ -145,6 +146,39 @@ async def test_opting_out_sends_nothing_and_skips_the_catalog(monkeypatch):
 
     monkeypatch.setattr(provider, "_load_model_catalog", fail)
     assert await provider._get_reasoning_override() == {}
+
+
+@pytest.mark.asyncio
+async def test_opted_in_effort_applies_even_with_disable_thinking_off(monkeypatch):
+    from src import config
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    provider = _provider(DEEPSEEK_V41_FLASH["id"], disable_thinking=False)
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(DEEPSEEK_V41_FLASH))
+    assert await provider._get_reasoning_override() == {"effort": "high"}
+
+
+@pytest.mark.asyncio
+async def test_unlisted_effort_without_disable_thinking_sends_nothing(monkeypatch):
+    from src import config
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    monkeypatch.setattr(config, "REASONING_EFFORT", "medium")
+    provider = _provider(GLM_53_PRIME["id"], disable_thinking=False)
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(GLM_53_PRIME))
+    assert await provider._get_reasoning_override() == {}
+
+
+@pytest.mark.asyncio
+async def test_changing_the_setting_at_runtime_is_picked_up(monkeypatch):
+    from src import config
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    provider = _provider(DEEPSEEK_V41_FLASH["id"])
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(DEEPSEEK_V41_FLASH))
+    assert await provider._get_reasoning_override() == {"enabled": False}
+    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    assert await provider._get_reasoning_override() == {"effort": "high"}
+    monkeypatch.setattr(config, "REASONING_EFFORT", "")
+    assert await provider._get_reasoning_override() == {"enabled": False}
 
 
 @pytest.mark.asyncio
@@ -230,3 +264,18 @@ async def test_generate_sends_the_unified_parameter_only(monkeypatch):
     # The old ad-hoc fields are not OpenRouter parameters and must be gone.
     assert "thinking" not in payload
     assert "enable_thinking" not in payload
+
+
+@pytest.mark.asyncio
+async def test_cache_does_not_leak_between_disable_thinking_settings(monkeypatch):
+    # Found live: an unlisted effort resolved with disable_thinking=True was
+    # reused by a provider built with disable_thinking=False.
+    from src import config
+    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    on = _provider(QWEN_37_FLASH["id"], disable_thinking=True)
+    off = _provider(QWEN_37_FLASH["id"], disable_thinking=False)
+    for provider in (on, off):
+        monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(QWEN_37_FLASH))
+    assert await on._get_reasoning_override() == {"enabled": False}
+    assert await off._get_reasoning_override() == {}

@@ -39,8 +39,8 @@ The executable will be created at: `../../dist/TranslateBook`
 ## GitHub Workflows
 
 The GitHub Actions workflows automatically use these files:
-- [.github/workflows/build-windows.yml](../../.github/workflows/build-windows.yml)
-- [.github/workflows/build-macos.yml](../../.github/workflows/build-macos.yml)
+- [.github/workflows/build-windows.yml](../.github/workflows/build-windows.yml)
+- [.github/workflows/build-macos.yml](../.github/workflows/build-macos.yml)
 
 ## Output
 

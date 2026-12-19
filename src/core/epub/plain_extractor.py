@@ -22,11 +22,19 @@ the LLM. The one case where the body is left alone is a page that yielded no
 block at all (everything inside a DROP_TAGS subtree, e.g. an SVG-wrapped
 cover): its source markup is kept verbatim.
 
+A <blockquote> that holds block-level children (nested <p>, lists, ...) is the
+one nested structure rebuilt as a wrapper: its inner blocks are extracted as
+paragraphs of their own and the rebuild puts the group back inside one
+<blockquote> carrying the source attributes (issue #382). A blockquote whose
+content is inline only stays a single leaf block.
+
 Opt-in emphasis (keep_emphasis, issue #352): <i>/<em> spans travel to the LLM
 as literal markers (`<i>word</i>`) inside the paragraph text and are rebuilt as
 real elements once the translated markers pass validation (see
 src/core/common/emphasis_markers.py). With the option off, nothing changes.
 """
+import itertools
+import json
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -97,6 +105,15 @@ CARRIED_ATTRIBUTES = ("class", "id", "style", "dir", "title", EPUB_TYPE_ATTR)
 #     a paragraph without emphasis) is rebuilt as plain text, verbatim.
 PLAIN_EMPHASIS_WRAP_KEY = "__plain_emphasis_wrap__"
 PLAIN_EMPHASIS_MARKED_KEY = "__plain_emphasis_marked__"
+# Private entry of a paragraph that sits inside a <blockquote> descended into
+# as a container (issue #382). Its value is a JSON list of wrapper frames,
+# outermost first: each frame holds the blockquote's carried attributes and a
+# group id, so the rebuild wraps the group back in one <blockquote> (see
+# _blockquote_parent). Never emitted as an attribute (not in CARRIED_ATTRIBUTES).
+PLAIN_BLOCKQUOTE_KEY = "__plain_blockquote__"
+# Group ids for those frames: unique per blockquote element within a run, so
+# two sibling blockquotes never merge into one wrapper.
+_BLOCKQUOTE_GROUP_IDS = itertools.count(1)
 # Second element of _extract_run_text's result for a paragraph carrying markers.
 _MARKED = "marked"
 
@@ -317,6 +334,9 @@ def _block_attrib(source_attrib, emphasis: Optional[str], keep_emphasis: bool) -
     for one. Without keep_emphasis, this is dict(source_attrib).
     """
     attrib = dict(source_attrib)
+    # The blockquote wrapper entry is the extractor's own, never a source
+    # attribute that happens to share the private name.
+    attrib.pop(PLAIN_BLOCKQUOTE_KEY, None)
     if keep_emphasis:
         attrib.pop(PLAIN_EMPHASIS_WRAP_KEY, None)
         attrib.pop(PLAIN_EMPHASIS_MARKED_KEY, None)
@@ -486,6 +506,87 @@ def _anchor_standalone_image(
         images_by_paragraph[0] = [img_copy]
 
 
+def _has_block_children(elem: etree._Element) -> bool:
+    """True when an element holds a child that is not inline content."""
+    return any(not _is_inline(child) for child in elem)
+
+
+def _blockquote_frames(attrib: Optional[Dict[str, str]]) -> List[dict]:
+    """The blockquote wrapper frames recorded on one paragraph (see PLAIN_BLOCKQUOTE_KEY)."""
+    raw = (attrib or {}).get(PLAIN_BLOCKQUOTE_KEY)
+    if not raw:
+        return []
+    try:
+        frames = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return frames if isinstance(frames, list) else []
+
+
+def _collect_blockquote(
+    elem: etree._Element,
+    paragraphs_text: List[str],
+    paragraphs_tag: List[str],
+    paragraphs_attrib: List[Dict[str, str]],
+    images_by_paragraph: Dict[int, List[etree._Element]],
+    keep_emphasis: bool = False,
+) -> None:
+    """Descend into a <blockquote> that holds block-level children (issue #382).
+
+    blockquote is in BLOCK_TAGS, so it was collected as a leaf and its nested
+    <p> were flattened into one paragraph string: a multi-paragraph letter came
+    out as a single wall of text. A blockquote holding block-level children is
+    instead walked like a container, each inner block becoming its own
+    paragraph, and every paragraph it yields records the wrapper (carried
+    attributes plus a group id) under PLAIN_BLOCKQUOTE_KEY so the rebuild can
+    wrap the group back in one <blockquote> (see _blockquote_parent). A
+    blockquote whose content is inline only stays a leaf block, unchanged.
+    """
+    frame = {
+        "id": f"bq{next(_BLOCKQUOTE_GROUP_IDS)}",
+        "attrib": {k: v for k, v in elem.attrib.items() if k in CARRIED_ATTRIBUTES},
+    }
+    start = len(paragraphs_text)
+    _collect_blocks(
+        elem, paragraphs_text, paragraphs_tag, paragraphs_attrib, images_by_paragraph,
+        keep_emphasis=keep_emphasis,
+    )
+    for i in range(start, len(paragraphs_text)):
+        # Outermost first: an inner blockquote already tagged its paragraphs,
+        # so the enclosing wrapper is prepended to their frames.
+        frames = _blockquote_frames(paragraphs_attrib[i])
+        paragraphs_attrib[i][PLAIN_BLOCKQUOTE_KEY] = json.dumps([frame] + frames)
+
+
+def _blockquote_parent(
+    body_element: etree._Element,
+    paragraphs_attrib: Optional[List[Dict[str, str]]],
+    index: int,
+    open_frames: List[Tuple[dict, etree._Element]],
+) -> etree._Element:
+    """Return the element paragraph `index` is emitted into.
+
+    Rebuilds the <blockquote> wrappers recorded by _collect_blockquote:
+    open_frames holds the wrappers currently open, outermost first, and is
+    matched against the paragraph's frames, closing the wrappers the paragraph
+    has left and opening the ones it enters. A paragraph outside any
+    blockquote is emitted into <body> itself, exactly as before.
+    """
+    attrib = paragraphs_attrib[index] if paragraphs_attrib and index < len(paragraphs_attrib) else {}
+    frames = _blockquote_frames(attrib)
+    common = 0
+    while (common < len(open_frames) and common < len(frames)
+           and open_frames[common][0].get("id") == frames[common].get("id")):
+        common += 1
+    del open_frames[common:]
+    for frame in frames[common:]:
+        parent = open_frames[-1][1] if open_frames else body_element
+        wrapper = etree.SubElement(parent, "blockquote")
+        _set_attributes(wrapper, frame.get("attrib") or {})
+        open_frames.append((frame, wrapper))
+    return open_frames[-1][1] if open_frames else body_element
+
+
 def _collect_block(
     child: etree._Element,
     paragraphs_text: List[str],
@@ -519,6 +620,10 @@ def _collect_block(
 
     if name in CONTAINER_TAGS:
         _collect_blocks(child, *lists, is_container=True, keep_emphasis=keep_emphasis)
+        return
+
+    if name == "blockquote" and _has_block_children(child):
+        _collect_blockquote(child, *lists, keep_emphasis=keep_emphasis)
         return
 
     if name in BLOCK_TAGS:
@@ -719,7 +824,7 @@ def _emit_target_block(
 
 
 def _emit_paragraph(
-    body_element: etree._Element,
+    parent: etree._Element,
     i: int,
     translated_paragraphs: List[str],
     paragraphs_tag: List[str],
@@ -731,6 +836,8 @@ def _emit_paragraph(
 ) -> None:
     """Append everything paragraph `i` contributes to the rebuilt body.
 
+    parent is the element the block is appended to: <body> itself, or the open
+    <blockquote> wrapper the paragraph belongs to (see _blockquote_parent).
     emphasis_stats is the keep_emphasis switch: None rebuilds every block as
     plain text, a dict rebuilds the emphasis of the paragraphs the extractor
     flagged and is updated in place.
@@ -746,7 +853,7 @@ def _emit_paragraph(
     attrib = paragraphs_attrib[i] if paragraphs_attrib and i < len(paragraphs_attrib) else {}
 
     if raw_tag in VOID_BLOCK_TAGS:
-        block = etree.SubElement(body_element, raw_tag)
+        block = etree.SubElement(parent, raw_tag)
         _set_attributes(block, attrib)
         return
 
@@ -765,7 +872,7 @@ def _emit_paragraph(
     # Bilingual: emit source first when we have it
     source_emitted = False
     if bilingual and source_text:
-        src_block = etree.SubElement(body_element, tag)
+        src_block = etree.SubElement(parent, tag)
         _set_attributes(src_block, attrib)
         _add_class(src_block, "plain-text-source")
         if marked or wrap:
@@ -780,7 +887,7 @@ def _emit_paragraph(
     kept, recovered, rejected = 0, 0, False
     if emit_target:
         kept, recovered, rejected = _emit_target_block(
-            body_element, tag, attrib, text, source_text, source_emitted,
+            parent, tag, attrib, text, source_text, source_emitted,
             untranslated, bilingual, marked=marked, wrap=wrap)
 
     if keep_emphasis:
@@ -792,7 +899,7 @@ def _emit_paragraph(
 
     # Emit anchored images right after
     if i in images_by_paragraph and images_by_paragraph[i]:
-        img_wrapper = etree.SubElement(body_element, "p")
+        img_wrapper = etree.SubElement(parent, "p")
         img_wrapper.set("class", "plain-text-images")
         for img in images_by_paragraph[i]:
             img_wrapper.append(img)
@@ -870,8 +977,11 @@ def replace_body_with_paragraphs(
     for child in list(body_element):
         body_element.remove(child)
 
+    # Open <blockquote> wrappers, outermost first (see _blockquote_parent).
+    open_frames: List[Tuple[dict, etree._Element]] = []
     for i in range(count):
-        _emit_paragraph(body_element, i, translated_paragraphs, paragraphs_tag,
+        parent = _blockquote_parent(body_element, paragraphs_attrib, i, open_frames)
+        _emit_paragraph(parent, i, translated_paragraphs, paragraphs_tag,
                         images_by_paragraph, bilingual, source_paragraphs,
                         paragraphs_attrib, emphasis_stats=stats)
     return stats

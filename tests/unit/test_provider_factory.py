@@ -91,6 +91,19 @@ def test_ollama_and_openai_keep_endpoint_and_context_window():
     assert openai.context_window == 4096
 
 
+def test_whitespace_only_openai_endpoint_is_rejected():
+    with pytest.raises(LLMClientConfigError, match="endpoint must be a non-empty URL"):
+        _build("openai", api_endpoint="   ")
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openai", "nim"])
+def test_pasted_endpoint_whitespace_is_trimmed_for_every_provider(provider):
+    # Same trim as #378 for Ollama and the refine pass, which build from ProviderConfig.
+    config = ProviderConfig(provider=provider, endpoint=f" \t{ENDPOINT}\n ")
+    assert config.endpoint == ENDPOINT
+    assert config.with_changes(endpoint=f"  {ENDPOINT}  ").endpoint == ENDPOINT
+
+
 def test_provider_name_is_case_insensitive():
     assert isinstance(_build("Gemini"), GeminiProvider)
 

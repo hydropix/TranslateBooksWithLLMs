@@ -61,6 +61,11 @@ class ProviderConfig:
 
     def __post_init__(self):
         object.__setattr__(self, "provider", (self.provider or "").strip().lower())
+        # A pasted endpoint often carries a stray space or newline, which
+        # breaks the request URL for every provider (Ollama, refine pass...).
+        # A blank value is left as is so the provider can reject it clearly.
+        if isinstance(self.endpoint, str) and self.endpoint.strip():
+            object.__setattr__(self, "endpoint", self.endpoint.strip())
 
     def with_changes(self, **changes: Any) -> "ProviderConfig":
         return replace(self, **changes)

@@ -164,9 +164,13 @@ class OpenRouterProvider(OpenAIChatProvider):
         if not reasoning.get("mandatory"):
             return {"enabled": False}
 
-        # Mandatory reasoning: disabling is rejected, so ask for the lowest
-        # effort the model advertises. Without an effort list, leave its default.
+        # Mandatory reasoning: disabling is rejected. Honour REASONING_EFFORT
+        # when the model lists it, else ask for the lowest effort it advertises.
+        # Without an effort list, leave its default.
         supported = reasoning.get("supported_efforts") or []
+        wanted = self.effective_reasoning_effort()
+        if wanted and wanted != "none" and wanted in supported:
+            return {"effort": wanted}
         for effort in self.REASONING_EFFORT_ORDER[1:]:
             if effort in supported:
                 return {"effort": effort}

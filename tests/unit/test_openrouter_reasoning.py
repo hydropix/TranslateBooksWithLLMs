@@ -13,6 +13,13 @@ import pytest
 from src.core.llm.providers.openrouter import OpenRouterProvider
 
 
+@pytest.fixture(autouse=True)
+def _no_reasoning_effort(monkeypatch):
+    # A REASONING_EFFORT set in a developer's .env must not leak into these tests.
+    from src import config
+    monkeypatch.setattr(config, "REASONING_EFFORT", None)
+
+
 def _provider(model, disable_thinking=True):
     return OpenRouterProvider(
         api_key="sk-or-xxxxxxxx",
@@ -92,6 +99,35 @@ def test_mandatory_models_never_get_none():
 def test_mandatory_without_effort_list_keeps_the_default():
     provider = _provider(MANDATORY_BUDGET_ONLY["id"])
     assert provider._pick_reasoning_override(MANDATORY_BUDGET_ONLY) == {}
+
+
+def test_mandatory_model_honours_a_supported_reasoning_effort(monkeypatch):
+    # Issue #383: users who want more thinking on a mandatory model can ask for it.
+    from src import config
+    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    provider = _provider(GLM_53_PRIME["id"])
+    assert provider._pick_reasoning_override(GLM_53_PRIME) == {"effort": "high"}
+
+
+@pytest.mark.parametrize("effort, model_info, expected", [
+    ("medium", GLM_53_PRIME, {"effort": "low"}),         # level not listed by the model
+    ("none", PERCEPTRON_MK15, {"effort": "minimal"}),    # never valid when mandatory
+])
+def test_mandatory_model_falls_back_to_lowest_when_effort_is_unusable(
+        monkeypatch, effort, model_info, expected):
+    from src import config
+    monkeypatch.setattr(config, "REASONING_EFFORT", effort)
+    provider = _provider(model_info["id"])
+    assert provider._pick_reasoning_override(model_info) == expected
+
+
+def test_reasoning_effort_does_not_turn_reasoning_back_on(monkeypatch):
+    # Optional-reasoning models stay disabled: REASONING_EFFORT only picks the
+    # level where reasoning cannot be turned off.
+    from src import config
+    monkeypatch.setattr(config, "REASONING_EFFORT", "high")
+    provider = _provider(DEEPSEEK_V41_FLASH["id"])
+    assert provider._pick_reasoning_override(DEEPSEEK_V41_FLASH) == {"enabled": False}
 
 
 def _catalog_of(*entries):

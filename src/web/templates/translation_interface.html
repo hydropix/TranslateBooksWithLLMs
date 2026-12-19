@@ -1206,6 +1206,25 @@
                         </small>
                     </div>
 
+                    <!-- Reasoning effort (advanced, opt-in) -->
+                    <div class="form-group" id="reasoningEffortGroup" style="margin-bottom: 15px;">
+                        <label data-i18n="settings:reasoning_effort_label" for="reasoningEffort">Reasoning effort (advanced)</label>
+                        <div class="neu-inset-light">
+                            <select class="form-control" id="reasoningEffort">
+                                <option value="" data-i18n="settings:reasoning_effort_off">Off (recommended)</option>
+                                <option value="low" data-i18n="settings:reasoning_effort_low">Low</option>
+                                <option value="medium" data-i18n="settings:reasoning_effort_medium">Medium</option>
+                                <option value="high" data-i18n="settings:reasoning_effort_high">High</option>
+                            </select>
+                        </div>
+                        <div style="margin-top: 8px; padding: 8px 10px; background: #fee2e2; border-left: 3px solid #ef4444; border-radius: 8px;">
+                            <p data-i18n="settings:reasoning_effort_warning" style="margin: 0; font-size: 13px; color: #991b1b;">Reasoning rarely improves translation and can make it worse: the model may paraphrase, drop text or break formatting. Reasoning tokens are billed as output, so cost and translation time can grow several times over. Leave it Off unless you have compared both on your own book.</p>
+                        </div>
+                        <small data-i18n="settings:reasoning_effort_help" style="color: var(--text-muted-light); font-size: 0.6875rem; margin-top: 0.5rem; display: block;">
+                            Applies to OpenRouter models that support reasoning, and to OpenAI GPT-5.5 or later. Off turns reasoning off where the model allows it; models that always reason use their lowest level.
+                        </small>
+                    </div>
+
                     <!-- Save Settings Button -->
                     <div class="form-group" style="margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--border-color);">
                         <button type="button" id="saveSettingsBtn" class="btn btn-primary" style="width: 100%;" onclick="saveSettings()" disabled>

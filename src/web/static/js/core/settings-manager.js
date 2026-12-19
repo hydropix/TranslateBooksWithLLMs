@@ -197,7 +197,8 @@ export const SettingsManager = {
             { id: 'disableAutoPause', event: 'change' },
             { id: 'failureReport', event: 'change' },
             { id: 'parallelWorkers', event: 'input' },
-            { id: 'maxTokensPerChunk', event: 'input' }
+            { id: 'maxTokensPerChunk', event: 'input' },
+            { id: 'reasoningEffort', event: 'change' }
         ];
 
         envDirtyElements.forEach(({ id, event }) => {
@@ -708,6 +709,9 @@ export const SettingsManager = {
             // Save failure report flag (issue #232)
             const failureReportCheckbox = DomHelpers.getElement('failureReport');
             envSettings['WRITE_FAILURE_REPORT'] = (failureReportCheckbox && failureReportCheckbox.checked) ? 'true' : 'false';
+
+            // Save reasoning effort (advanced; empty = off)
+            envSettings['REASONING_EFFORT'] = DomHelpers.getValue('reasoningEffort') || '';
 
             // Save parallel-requests default (the per-job request still overrides
             // this; it only seeds the input on next load). Backend clamps it.

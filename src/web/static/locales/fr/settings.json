@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "Taille des segments (tokens)",
   "max_tokens_per_chunk_input_title": "Nombre maximal de tokens de texte source envoyés au LLM en un seul segment",
   "max_tokens_per_chunk_help": "Quantité de texte source envoyée dans une requête LLM. Des segments plus grands signifient moins de requêtes, une meilleure fluidité entre les paragraphes et un coût réduit, mais un risque accru que le modèle condense ou saute du texte. Il n'y a pas de limite supérieure, seulement ces contraintes : le modèle a besoin d'environ <code>550 + (taille du segment × 3)</code> tokens de fenêtre de contexte, et un segment en échec est réessayé en entier. Plage conseillée : <strong>450</strong> (valeur par défaut, la plus sûre) à <strong>800</strong> pour les EPUB/DOCX riches en balises, jusqu'à <strong>1500-2000</strong> pour de la prose simple sur un modèle cloud à grand contexte. Les segments réels font en moyenne environ 80 % de cette valeur.",
+  "reasoning_effort_label": "Effort de raisonnement (avancé)",
+  "reasoning_effort_off": "Désactivé (recommandé)",
+  "reasoning_effort_low": "Faible",
+  "reasoning_effort_medium": "Moyen",
+  "reasoning_effort_high": "Élevé",
+  "reasoning_effort_warning": "Le raisonnement améliore rarement la traduction et peut la dégrader : le modèle risque de paraphraser, d'omettre du texte ou de casser la mise en forme. Les jetons de raisonnement sont facturés comme des jetons de sortie, si bien que le coût et la durée de traduction peuvent être multipliés plusieurs fois. Laissez-le désactivé, sauf si vous avez comparé les deux sur votre propre livre.",
+  "reasoning_effort_help": "S'applique aux modèles OpenRouter qui prennent en charge le raisonnement et à OpenAI GPT-5.5 ou ultérieur. « Désactivé » coupe le raisonnement lorsque le modèle le permet ; les modèles qui raisonnent toujours utilisent leur niveau le plus bas.",
 
   "translation_options": "Options de traduction",
   "post_processing": "Post-traitement",

@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "文本块大小（tokens）",
   "max_tokens_per_chunk_input_title": "单个文本块发送给 LLM 的源文本最大 token 数",
   "max_tokens_per_chunk_help": "单次 LLM 请求中包含的源文本量。文本块越大，请求次数越少、段落之间的行文越连贯、成本也越低，但模型压缩或漏译文本的风险越高。没有上限，只有这些约束：模型大约需要 <code>550 +（文本块大小 × 3）</code> tokens 的上下文窗口，且失败的文本块会整块重试。建议范围：<strong>450</strong>（默认值，最稳妥）到 <strong>800</strong>（适用于标签密集的 EPUB/DOCX），在大上下文的云端模型上翻译纯散文时最高可到 <strong>1500-2000</strong>。实际文本块平均约为该值的 80%。",
+  "reasoning_effort_label": "推理强度（高级）",
+  "reasoning_effort_off": "关闭（推荐）",
+  "reasoning_effort_low": "低",
+  "reasoning_effort_medium": "中",
+  "reasoning_effort_high": "高",
+  "reasoning_effort_warning": "推理很少能提升翻译质量，甚至可能使其变差：模型可能会改写原文、漏译或破坏格式。推理 token 按输出计费，因此成本和翻译耗时可能成倍增加。除非你已在自己的书上对比过两种方式，否则请保持关闭。",
+  "reasoning_effort_help": "适用于支持推理的 OpenRouter 模型，以及 OpenAI GPT-5.5 或更高版本。“关闭”会在模型允许时关闭推理；始终进行推理的模型将使用其最低级别。",
 
   "translation_options": "翻译选项",
   "post_processing": "后处理",

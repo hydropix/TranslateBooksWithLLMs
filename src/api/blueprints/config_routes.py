@@ -361,6 +361,7 @@ def create_config_blueprint(server_session_id=None):
             "max_parallel_translations": int(_config.MAX_PARALLEL_TRANSLATIONS),
             "disable_auto_pause": str(_config.DISABLE_AUTO_PAUSE).strip().lower() == 'true',
             "write_failure_report": str(_config.WRITE_FAILURE_REPORT).strip().lower() == 'true',
+            "reasoning_effort": _config.REASONING_EFFORT or "",
             # Webhook notifications: secrets in the URL and header values are
             # masked (see webhook_secrets). save_settings() restores the stored
             # value when the masked text comes back unchanged.
@@ -1058,6 +1059,7 @@ def create_config_blueprint(server_session_id=None):
             'PARALLEL_TRANSLATIONS',
             'DISABLE_AUTO_PAUSE',
             'WRITE_FAILURE_REPORT',
+            'REASONING_EFFORT',
             'NOTIFY_WEBHOOK_URL',
             'NOTIFY_WEBHOOK_METHOD',
             'NOTIFY_WEBHOOK_HEADERS',
@@ -1096,6 +1098,11 @@ def create_config_blueprint(server_session_id=None):
                         except (TypeError, ValueError):
                             continue
                         safe_value = str(max(1, min(_config.MAX_PARALLEL_TRANSLATIONS, n)))
+                    # Opt-in reasoning effort: empty (off) or a known level.
+                    elif key == 'REASONING_EFFORT':
+                        safe_value = safe_value.strip().lower()
+                        if safe_value and safe_value not in _config.REASONING_EFFORT_CHOICES:
+                            continue
                     updates[key] = safe_value
 
             if not updates:

@@ -98,6 +98,9 @@ _RELOADABLE_ENV_SETTINGS = (
     # every runtime consumer resolves it lazily (text_processor.split_text_into_chunks,
     # translate_file, refine_file) rather than snapshotting it at import.
     ('MAX_TOKENS_PER_CHUNK', 'MAX_TOKENS_PER_CHUNK', '450'),
+    # Opt-in reasoning effort (empty = off). Reloadable so the web UI applies
+    # it to new jobs without a restart; empty string is normalised to None.
+    ('REASONING_EFFORT', 'REASONING_EFFORT', ''),
 )
 
 
@@ -117,6 +120,8 @@ def _apply_reloadable_env_settings():
                 g[attr] = int(raw)
             except (TypeError, ValueError):
                 g[attr] = int(default)
+        elif attr == 'REASONING_EFFORT':
+            g[attr] = str(raw).strip() or None
         else:
             g[attr] = raw
     # Legacy alias: API_ENDPOINT falls back to OLLAMA_API_ENDPOINT
@@ -299,11 +304,13 @@ else:
 # models) gets the request re-sent once without it.
 TEMPERATURE = float(os.getenv('TEMPERATURE', '0.3'))
 
-# Reasoning effort level sent with every request by compatible OpenAI models.
-# Default empty to omit the parameter when sending the request,
-# using provider model default.
-# It controls how much internal "thinking" model does before translating.
-REASONING_EFFORT: str | None = os.getenv('REASONING_EFFORT', None)
+# REASONING_EFFORT (loaded by _apply_reloadable_env_settings, None when empty):
+# opt-in reasoning level for OpenRouter reasoning models and OpenAI GPT-5.5+.
+# Default empty = reasoning off where the model allows it, because reasoning
+# rarely helps translation and multiplies cost and time. Values from .env are
+# not restricted; only the web UI save path validates against the choices below.
+REASONING_EFFORT: str | None
+REASONING_EFFORT_CHOICES = ("low", "medium", "high")
 
 # Retry policy of every LLM request (see src/core/llm/policy.py). Transient
 # failures (timeouts, 5xx, connection errors) are retried up to

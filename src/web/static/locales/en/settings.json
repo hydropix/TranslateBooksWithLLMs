@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "Chunk size (tokens)",
   "max_tokens_per_chunk_input_title": "Maximum tokens of source text sent to the LLM in a single chunk",
   "max_tokens_per_chunk_help": "How much source text goes into one LLM request. Bigger chunks mean fewer requests, better flow across paragraphs and lower cost, but a higher risk that the model condenses or skips text. There is no upper limit, only these constraints: the model needs roughly <code>550 + (chunk size × 3)</code> tokens of context window, and a failed chunk is retried in full. Suggested range: <strong>450</strong> (default, safest) to <strong>800</strong> for tag-heavy EPUB/DOCX, up to <strong>1500-2000</strong> for plain prose on a large-context cloud model. Actual chunks average about 80% of this value.",
+  "reasoning_effort_label": "Reasoning effort (advanced)",
+  "reasoning_effort_off": "Off (recommended)",
+  "reasoning_effort_low": "Low",
+  "reasoning_effort_medium": "Medium",
+  "reasoning_effort_high": "High",
+  "reasoning_effort_warning": "Reasoning rarely improves translation and can make it worse: the model may paraphrase, drop text or break formatting. Reasoning tokens are billed as output, so cost and translation time can grow several times over. Leave it Off unless you have compared both on your own book.",
+  "reasoning_effort_help": "Applies to OpenRouter models that support reasoning, and to OpenAI GPT-5.5 or later. Off turns reasoning off where the model allows it; models that always reason use their lowest level.",
 
   "translation_options": "Translation Options",
   "post_processing": "Post-Processing",

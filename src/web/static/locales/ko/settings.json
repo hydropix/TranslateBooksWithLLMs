@@ -54,6 +54,13 @@
   "max_tokens_per_chunk_label": "청크 크기(토큰)",
   "max_tokens_per_chunk_input_title": "하나의 청크로 LLM에 전송하는 원문 텍스트의 최대 토큰 수",
   "max_tokens_per_chunk_help": "LLM 요청 한 번에 담기는 원문 텍스트의 양입니다. 청크가 클수록 요청 수가 줄고 문단 간 흐름이 좋아지며 비용도 낮아지지만, 모델이 내용을 압축하거나 건너뛸 위험이 커집니다. 상한은 없으며 제약은 두 가지뿐입니다. 모델에 약 <code>550 + (청크 크기 × 3)</code> 토큰의 컨텍스트 윈도우가 필요하고, 실패한 청크는 통째로 재시도됩니다. 권장 범위: <strong>450</strong>(기본값, 가장 안전), 태그가 많은 EPUB/DOCX는 <strong>800</strong>, 컨텍스트가 큰 클라우드 모델에서 일반 산문을 번역할 때는 최대 <strong>1500~2000</strong>. 실제 청크는 평균적으로 이 값의 약 80%입니다.",
+  "reasoning_effort_label": "추론 강도 (고급)",
+  "reasoning_effort_off": "끔 (권장)",
+  "reasoning_effort_low": "낮음",
+  "reasoning_effort_medium": "보통",
+  "reasoning_effort_high": "높음",
+  "reasoning_effort_warning": "추론은 번역을 개선하는 경우가 드물고 오히려 품질을 떨어뜨릴 수 있습니다. 모델이 의역하거나 텍스트를 누락하거나 서식을 깨뜨릴 수 있습니다. 추론 토큰은 출력으로 과금되므로 비용과 번역 시간이 몇 배로 늘어날 수 있습니다. 직접 책으로 둘을 비교해 보지 않았다면 끔으로 두세요.",
+  "reasoning_effort_help": "추론을 지원하는 OpenRouter 모델과 OpenAI GPT-5.5 이상에 적용됩니다. '끔'은 모델이 허용하는 경우 추론을 끄며, 항상 추론하는 모델은 가장 낮은 단계를 사용합니다.",
 
   "translation_options": "번역 옵션",
   "post_processing": "후처리",

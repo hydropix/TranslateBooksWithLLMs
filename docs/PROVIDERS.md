@@ -141,10 +141,20 @@ Notes:
 Many OpenRouter models reason by default (DeepSeek V4.x at effort `high`, Qwen 3.x), and reasoning
 tokens are billed as output: DeepSeek V4.1 Flash was seen producing 4,700 to 31,000 output tokens
 for translation chunks of about 3,000 input tokens. TBL reads each model's reasoning metadata from
-`/api/v1/models` and sends OpenRouter's unified `reasoning` parameter (except for presets): `{"enabled": false}` when
-reasoning can be turned off, or the lowest supported effort on models where it is mandatory (a
-warning is logged for those). The per-request log line shows the reasoning token count whenever
-the model reports one. `OPENROUTER_DISABLE_THINKING=false` keeps each model's default.
+`/api/v1/models` and sends OpenRouter's unified `reasoning` parameter (except for presets). The default is
+reasoning **off**: `{"enabled": false}` when the model allows it, or the lowest supported effort on
+models where reasoning is mandatory (a warning is logged for those). The per-request log line shows
+the reasoning token count whenever the model reports one. `OPENROUTER_DISABLE_THINKING=false` keeps each
+model's default.
+
+Reasoning is an advanced opt-in: set `REASONING_EFFORT` to `low`, `medium` or `high` in `.env`, or use
+Settings > Provider & Defaults > Reasoning effort (advanced) in the web UI. The level is sent when the model
+lists it (for optional and mandatory models alike); otherwise TBL logs a warning and falls back to the default
+behavior above. The same setting applies to OpenAI GPT-5.5 or later.
+
+> **Warning:** reasoning rarely improves translation and can make it worse (paraphrasing, dropped text,
+> broken formatting). Reasoning tokens are billed as output, so cost and translation time can grow several
+> times over. Compare both on your own book before enabling it.
 
 ---
 

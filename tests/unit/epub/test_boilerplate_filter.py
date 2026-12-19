@@ -62,6 +62,30 @@ class TestStripWebBoilerplate:
         assert "Story." in _text(body)
         assert "SukaMemuat" not in _text(body)
 
+    def test_preserves_letter_signature_footer_in_blockquote(self):
+        # Standard Ebooks letter (issue #390): the signature sits in a
+        # <footer> inside the <blockquote>; it is book text.
+        body = _body(
+            "<blockquote><p>I will only add, God bless you.</p>"
+            '<footer role="presentation">'
+            '<p epub:type="z3998:signature">Fitzwilliam Darcy.</p>'
+            "</footer></blockquote>"
+        )
+        assert strip_web_boilerplate(body) == 0
+        assert "Fitzwilliam Darcy." in _text(body)
+
+    def test_preserves_footer_inside_figure(self):
+        body = _body("<figure><p>Quote.</p><footer>Attribution</footer></figure>")
+        assert strip_web_boilerplate(body) == 0
+        assert "Attribution" in _text(body)
+
+    def test_preserves_footer_with_epub_semantics(self):
+        body = _body(
+            '<p>Story.</p><footer><p epub:type="z3998:valediction">Yours.</p></footer>'
+        )
+        assert strip_web_boilerplate(body) == 0
+        assert "Yours." in _text(body)
+
     def test_removes_hidden_elements(self):
         body = _body(
             '<p>Visible.</p>'

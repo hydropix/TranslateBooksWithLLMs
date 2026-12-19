@@ -94,10 +94,37 @@ def _is_hidden(element: etree._Element) -> bool:
     return False
 
 
+# A <footer> inside one of these is the quote's or figure's own attribution
+# (a letter's signature, an epigraph's source), i.e. book text, not page chrome.
+_CONTENT_FOOTER_PARENTS = {"blockquote", "figure"}
+
+
+def _is_content_footer(element: etree._Element) -> bool:
+    """True if this <footer> carries book text rather than scraped page chrome.
+
+    HTML uses <footer> for the attribution of a quote, and EPUBs built with
+    semantic markup (Standard Ebooks) put a letter's signature there (issue
+    #390). Scraped widgets never carry epub:type, so a footer that holds one,
+    or that sits inside a blockquote or figure, is kept.
+    """
+    ancestor = element.getparent()
+    while ancestor is not None:
+        if _local_name(ancestor) in _CONTENT_FOOTER_PARENTS:
+            return True
+        ancestor = ancestor.getparent()
+    return any(
+        node.get(f"{{{_OPS_NS}}}type") or node.get("epub:type")
+        for node in element.iter()
+        if isinstance(node.tag, str)
+    )
+
+
 def _should_strip(element: etree._Element) -> bool:
     name = _local_name(element)
     if name == "nav":
         return not _is_protected_nav(element)
+    if name == "footer":
+        return not _is_content_footer(element)
     if name in _BOILERPLATE_TAGS:
         return True
     if _matches_boilerplate_attr(element):

@@ -5,24 +5,25 @@ Supports multiple TTS providers:
 - edge-tts: Microsoft Edge neural voices (cloud-based)
 - chatterbox: ResembleAI's local GPU-accelerated TTS with voice cloning
 """
-import os
 import asyncio
 import logging
+import os
 import threading
 import time
 import uuid
-from flask import Blueprint, request, jsonify, current_app
+
+from flask import Blueprint, current_app, jsonify, request
 from werkzeug.utils import secure_filename
 
-from src.tts.tts_config import TTSConfig, DEFAULT_VOICES
-from src.tts.providers import (
-    is_chatterbox_available,
-    get_gpu_status,
-    CHATTERBOX_LANGUAGES,
-)
+from src.api.services import FileService, PathValidator
 from src.tts.audio_processor import get_ffmpeg_status, install_ffmpeg_windows
+from src.tts.providers import (
+    CHATTERBOX_LANGUAGES,
+    get_gpu_status,
+    is_chatterbox_available,
+)
+from src.tts.tts_config import DEFAULT_VOICES, TTSConfig
 from src.utils.file_utils import generate_tts_for_translation
-from src.api.services import FileService
 
 logger = logging.getLogger(__name__)
 
@@ -214,11 +215,24 @@ def create_tts_blueprint(output_dir, socketio):
             filename = data.get('filename')
             if not filename:
                 return jsonify({"error": "No filename provided"}), 400
+            if not isinstance(filename, str):
+                return jsonify({"error": "Invalid filename"}), 400
+
+            # The TTS job reads this file and then writes the audio next to it.
+            # Only a bare file name may be accepted: path separators would let
+            # the request escape translated_files and read a file elsewhere.
+            is_valid, error = PathValidator.validate_filename(filename)
+            if not is_valid:
+                return jsonify({"error": error}), 400
 
             # Find the file
             file_path = file_service.find_file(filename)
             if not file_path:
                 return jsonify({"error": f"File not found: {filename}"}), 404
+            # Defence in depth for symlinks already present in the output
+            # directory: the resolved target must still be inside that tree.
+            if not PathValidator.is_within_directory(file_path, output_dir):
+                return jsonify({"error": "Access denied"}), 403
 
             filepath = str(file_path)
 

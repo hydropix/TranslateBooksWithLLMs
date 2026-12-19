@@ -11,9 +11,24 @@ echo "============================================"
 echo ""
 
 # ========================================
+# STEP 0: Process Command Line Arguments
+# ========================================
+STEPS=7
+for arg in "$@"; do
+    case "$arg" in
+        -n|--no-server)
+            NO_SERVER=true
+            ((STEPS--))
+            ;;
+        *)
+            ;;
+    esac
+done
+
+# ========================================
 # STEP 1: Check Python Installation
 # ========================================
-echo "[1/7] Checking Python installation..."
+echo "[1/$STEPS] Checking Python installation..."
 if ! command -v python3 &> /dev/null; then
     echo "[ERROR] Python 3 is not installed or not in PATH"
     echo ""
@@ -29,7 +44,7 @@ echo ""
 # ========================================
 # STEP 2: Virtual Environment Setup
 # ========================================
-echo "[2/7] Checking virtual environment..."
+echo "[2/$STEPS] Checking virtual environment..."
 FIRST_INSTALL=0
 if [ ! -d "venv" ]; then
     echo "[INFO] First-time setup detected - creating virtual environment..."
@@ -48,7 +63,7 @@ echo ""
 # ========================================
 # STEP 3: Activate Virtual Environment
 # ========================================
-echo "[3/7] Activating virtual environment..."
+echo "[3/$STEPS] Activating virtual environment..."
 source venv/bin/activate
 if [ $? -ne 0 ]; then
     echo "[ERROR] Failed to activate virtual environment"
@@ -60,7 +75,7 @@ echo ""
 # ========================================
 # STEP 4: Check for Updates
 # ========================================
-echo "[4/7] Checking for updates..."
+echo "[4/$STEPS] Checking for updates..."
 NEEDS_UPDATE=0
 
 # Check if git is available and update
@@ -103,7 +118,7 @@ echo ""
 # ========================================
 # STEP 5: Install/Update Dependencies
 # ========================================
-echo "[5/7] Managing dependencies..."
+echo "[5/$STEPS] Managing dependencies..."
 
 if [ $NEEDS_UPDATE -eq 1 ]; then
     echo "[INFO] Upgrading pip..."
@@ -134,7 +149,7 @@ echo ""
 # ========================================
 # STEP 6: Environment Setup
 # ========================================
-echo "[6/7] Checking environment configuration..."
+echo "[6/$STEPS] Checking environment configuration..."
 
 # Create .env if missing
 if [ ! -f ".env" ]; then
@@ -181,6 +196,10 @@ fi
 # The Python process can request a restart by exiting with code 42 (used by
 # the in-app auto-update flow). Any other exit code stops the loop.
 # ========================================
+if [ "$NO_SERVER" = true ]; then
+    exit 0
+fi
+
 echo "============================================"
 echo "Setup Complete! Starting Application..."
 echo "============================================"
@@ -217,3 +236,4 @@ echo ""
 echo "============================================"
 echo "Server stopped (exit code $EXITCODE)"
 echo "============================================"
+exit $EXITCODE

@@ -65,6 +65,11 @@ class OpenAIChatProvider(LLMProvider):
 
     #: Models prefixes to determine if ``reasoning_effort`` is supported
     REASONING_MODELS: tuple[str, ...] = ("gpt-5.5", "gpt-5.6", "gpt-6")
+    #: Levels tried in turn when reasoning is left Off (REASONING_EFFORT empty
+    #: or "none"): reasoning rarely helps translation and multiplies cost and
+    #: time, so the model's own default is never used. A level the model
+    #: rejects by name steps down to the next one.
+    REASONING_OFF_LADDER: tuple[str, ...] = ("none", "minimal", "low")
     API_URL: str = ""
     MODELS_URL: str = ""
     #: Substring of a model id -> context window, first match wins.
@@ -104,6 +109,8 @@ class OpenAIChatProvider(LLMProvider):
         # Optional parameters a model rejected by name: never sent to that
         # model again by this instance (one failed 400 per run, not per chunk).
         self._rejected_optional: Dict[str, set] = {}
+        # Per model: index in REASONING_OFF_LADDER of the lowest level it accepted.
+        self._reasoning_off_step: Dict[str, int] = {}
 
     # ------------------------------------------------------------ config
     def _context_limit_for(self, model_name: str) -> int:
@@ -138,10 +145,12 @@ class OpenAIChatProvider(LLMProvider):
             # Send 'temperature' for non-reasoning models
             if not self.model.startswith(self.REASONING_MODELS):
                 return {"temperature": self.effective_temperature()}
-            # Send 'reasoning_effort' if set
-            reasoning_effort: str | None = self.effective_reasoning_effort()
-            if reasoning_effort:
+            # An explicit level is an opt-in; otherwise reasoning is turned off
+            reasoning_effort = (self.effective_reasoning_effort() or "").strip().lower()
+            if reasoning_effort and reasoning_effort != "none":
                 return {"reasoning_effort": reasoning_effort}
+            step = self._reasoning_off_step.get(request.model, 0)
+            return {"reasoning_effort": self.REASONING_OFF_LADDER[step]}
         return {}
 
     def _parse_cost(self, usage: Dict[str, Any], prompt_tokens: int,
@@ -230,6 +239,8 @@ class OpenAIChatProvider(LLMProvider):
         optional = request.state.get("optional") or {}
         if error.status_code != 400 or not optional or request.state.get("optional_dropped"):
             return False
+        if self._step_down_reasoning_off(error, request, optional):
+            return True
         text = f"{error.message} {error.body}"
         rejected = [name for name in optional if name in text]
         if not rejected and not self.DROP_ALL_OPTIONAL_ON_UNNAMED_400:
@@ -247,6 +258,28 @@ class OpenAIChatProvider(LLMProvider):
                       f"⚠️ [{self.display_name}] HTTP 400 for '{request.model}'; retrying once "
                       f"without {sorted(optional)} to rule them out", level=logging.INFO)
             request.state["optional"] = {}
+        return True
+
+    def _step_down_reasoning_off(self, error: ProviderError, request: LLMRequest,
+                                 optional: Dict[str, Any]) -> bool:
+        """Retry with the next Off level when the model rejects the current one."""
+        sent = optional.get("reasoning_effort")
+        if sent not in self.REASONING_OFF_LADDER:
+            return False
+        if "reasoning_effort" not in f"{error.message} {error.body}":
+            return False
+        step = self.REASONING_OFF_LADDER.index(sent) + 1
+        if step >= len(self.REASONING_OFF_LADDER):
+            return False  # nothing lower left: the generic fallback drops it
+        explicit = (self.effective_reasoning_effort() or "").strip().lower()
+        if explicit and explicit != "none":
+            return False  # an opted-in level is never silently replaced
+        self._reasoning_off_step[request.model] = step
+        level = self.REASONING_OFF_LADDER[step]
+        self._log("llm_params_rejected",
+                  f"⚠️ [{self.display_name}] '{request.model}' rejected reasoning_effort "
+                  f"'{sent}'; retrying with '{level}'", level=logging.INFO)
+        request.state["optional"] = {**optional, "reasoning_effort": level}
         return True
 
     def effective_reasoning_effort(self) -> str | None:

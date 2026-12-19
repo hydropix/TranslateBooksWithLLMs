@@ -299,7 +299,9 @@ else:
 # models) gets the request re-sent once without it.
 TEMPERATURE = float(os.getenv('TEMPERATURE', '0.3'))
 
-# Reasoning effort level sent with every request by compatible OpenAI models.
+# Reasoning effort level sent with every request by compatible OpenAI models and,
+# when the model lists that effort, by OpenRouter (replaces the lowest-effort default
+# of mandatory-reasoning models).
 # Default empty to omit the parameter when sending the request,
 # using provider model default.
 # It controls how much internal "thinking" model does before translating.

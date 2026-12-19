@@ -144,7 +144,9 @@ for translation chunks of about 3,000 input tokens. TBL reads each model's reaso
 `/api/v1/models` and sends OpenRouter's unified `reasoning` parameter (except for presets): `{"enabled": false}` when
 reasoning can be turned off, or the lowest supported effort on models where it is mandatory (a
 warning is logged for those). The per-request log line shows the reasoning token count whenever
-the model reports one. `OPENROUTER_DISABLE_THINKING=false` keeps each model's default.
+the model reports one. `OPENROUTER_DISABLE_THINKING=false` keeps each model's default. Setting `REASONING_EFFORT` (for example
+`high`) sends that effort instead, for models whose catalog entry lists it; this is the way to get more thinking
+on a mandatory-reasoning model, and any other model falls back to the behavior described above.
 
 ---
 

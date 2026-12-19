@@ -103,8 +103,8 @@ class OpenRouterProvider(OpenAIChatProvider):
     # to share across the per-job event loops (see CatalogCache).
     CATALOG_RETRY_SECONDS = 300
     _catalog = CatalogCache("OpenRouter", retry_seconds=CATALOG_RETRY_SECONDS)
-    # Resolved override per model: {model_id: reasoning dict, or {} for none}
-    _reasoning_overrides: Dict[str, Dict[str, Any]] = {}
+    # Resolved override per (model, requested effort): reasoning dict, or {} for none
+    _reasoning_overrides: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
 
     def __init__(
         self,
@@ -155,34 +155,47 @@ class OpenRouterProvider(OpenAIChatProvider):
 
         return await type(self)._catalog.get(fetch)
 
-    def _pick_reasoning_override(self, model_info: Dict[str, Any]) -> Dict[str, Any]:
-        """Map a model's catalog entry to the `reasoning` value translation wants."""
+    def _pick_reasoning_override(self, model_info: Dict[str, Any],
+                                 effort: Optional[str] = None) -> Dict[str, Any]:
+        """Map a model's catalog entry to the `reasoning` value translation wants.
+
+        An `effort` the user asked for (REASONING_EFFORT) wins when the model
+        advertises it; otherwise reasoning is turned off, or lowered to the
+        minimum on models where it is mandatory.
+        """
         if "reasoning" not in (model_info.get("supported_parameters") or []):
             return {}
 
         reasoning = model_info.get("reasoning") or {}
+        supported = reasoning.get("supported_efforts") or []
+        if effort and (not supported or effort in supported):
+            return {"effort": effort}
+        if not self.disable_thinking:
+            return {}
         if not reasoning.get("mandatory"):
             return {"enabled": False}
 
         # Mandatory reasoning: disabling is rejected, so ask for the lowest
         # effort the model advertises. Without an effort list, leave its default.
-        supported = reasoning.get("supported_efforts") or []
-        for effort in self.REASONING_EFFORT_ORDER[1:]:
-            if effort in supported:
-                return {"effort": effort}
+        for level in self.REASONING_EFFORT_ORDER[1:]:
+            if level in supported:
+                return {"effort": level}
         return {}
 
     async def _get_reasoning_override(self, model: Optional[str] = None) -> Dict[str, Any]:
         """Return the `reasoning` request value for the model ({} = send none)."""
         model = model or self.model
-        if not self.disable_thinking:
+        effort = self.effective_reasoning_effort()
+        if not self.disable_thinking and not effort:
             return {}
 
         # A preset carries its own model and reasoning config; don't override it.
         if model.startswith(self.PRESET_PREFIX):
             return {}
 
-        cached = OpenRouterProvider._reasoning_overrides.get(model)
+        # The effort is part of the key: it can differ between providers of one process
+        cache_key = (model, effort)
+        cached = OpenRouterProvider._reasoning_overrides.get(cache_key)
         if cached is not None:
             return dict(cached)
 
@@ -196,15 +209,20 @@ class OpenRouterProvider(OpenAIChatProvider):
                            f"reasoning stays at the model default")
             override = {}
         else:
-            override = self._pick_reasoning_override(model_info)
-            if (model_info.get("reasoning") or {}).get("mandatory"):
+            override = self._pick_reasoning_override(model_info, effort)
+            if effort and override.get("effort") == effort:
+                logger.info(f"[OpenRouter] {model}: reasoning effort '{effort}'")
+            elif effort and not self.disable_thinking:
+                logger.warning(f"[OpenRouter] '{model}' does not list the reasoning effort "
+                               f"'{effort}'; reasoning stays at the model default")
+            elif (model_info.get("reasoning") or {}).get("mandatory"):
                 logger.warning(f"[OpenRouter] '{model}' always reasons and cannot "
                                f"turn it off; reasoning tokens are billed as output "
                                f"(requested: {override or 'model default'})")
             elif override:
                 logger.info(f"[OpenRouter] {model}: reasoning disabled")
 
-        OpenRouterProvider._reasoning_overrides[model] = override
+        OpenRouterProvider._reasoning_overrides[cache_key] = override
         return dict(override)
 
     # ------------------------------------------------- chat-completions hooks

@@ -194,3 +194,64 @@ async def test_generate_sends_the_unified_parameter_only(monkeypatch):
     # The old ad-hoc fields are not OpenRouter parameters and must be gone.
     assert "thinking" not in payload
     assert "enable_thinking" not in payload
+
+
+# Issue #383: a translator who wants more thinking than the lowest effort on a
+# mandatory-reasoning model (e.g. effort "high" for literary text) sets REASONING_EFFORT.
+@pytest.mark.parametrize("model_info, effort, expected", [
+    (GLM_53_PRIME, "high", {"effort": "high"}),
+    (PERCEPTRON_MK15, "medium", {"effort": "medium"}),
+    (DEEPSEEK_V41_FLASH, "low", {"effort": "low"}),
+    # Not advertised by the model: the default behaviour applies
+    (GLM_53_PRIME, "medium", {"effort": "low"}),
+    (DEEPSEEK_V41_FLASH, "medium", {"enabled": False}),
+    (NO_REASONING, "high", {}),
+    # The effort list is unknown: OpenRouter maps the effort itself
+    (MANDATORY_BUDGET_ONLY, "high", {"effort": "high"}),
+])
+def test_requested_effort_overrides_the_lowest(model_info, effort, expected):
+    provider = _provider(model_info["id"])
+    assert provider._pick_reasoning_override(model_info, effort) == expected
+
+
+@pytest.mark.asyncio
+async def test_requested_effort_is_sent_for_a_mandatory_model(monkeypatch):
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    monkeypatch.setattr("src.config.REASONING_EFFORT", "high")
+    provider = _provider(GLM_53_PRIME["id"])
+    client = _RecordingClient()
+
+    async def get_client():
+        return client
+
+    monkeypatch.setattr(provider, "_get_client", get_client)
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(GLM_53_PRIME))
+
+    await provider.generate("Translate: hello")
+
+    assert client.payloads[0]["reasoning"] == {"effort": "high"}
+
+
+@pytest.mark.asyncio
+async def test_requested_effort_applies_when_disable_thinking_is_off(monkeypatch):
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    monkeypatch.setattr("src.config.REASONING_EFFORT", "low")
+    provider = _provider(DEEPSEEK_V41_FLASH["id"], disable_thinking=False)
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(DEEPSEEK_V41_FLASH))
+    assert await provider._get_reasoning_override() == {"effort": "low"}
+
+    # An effort the model does not list leaves the model default in place
+    monkeypatch.setattr("src.config.REASONING_EFFORT", "medium")
+    assert await provider._get_reasoning_override() == {}
+
+
+@pytest.mark.asyncio
+async def test_cached_override_follows_the_requested_effort(monkeypatch):
+    monkeypatch.setattr(OpenRouterProvider, "_reasoning_overrides", {})
+    provider = _provider(GLM_53_PRIME["id"])
+    monkeypatch.setattr(provider, "_load_model_catalog", _catalog_of(GLM_53_PRIME))
+
+    monkeypatch.setattr("src.config.REASONING_EFFORT", None)
+    assert await provider._get_reasoning_override() == {"effort": "low"}
+    monkeypatch.setattr("src.config.REASONING_EFFORT", "high")
+    assert await provider._get_reasoning_override() == {"effort": "high"}

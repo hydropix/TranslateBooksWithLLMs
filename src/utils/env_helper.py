@@ -6,6 +6,8 @@ import sys
 import shutil
 from pathlib import Path
 
+from src.utils.openai_models import OPENAI_DEFAULT_MODEL
+
 
 def _get_config_dir():
     """Get directory for configuration files"""
@@ -160,7 +162,7 @@ def interactive_env_setup():
     elif config['LLM_PROVIDER'] == 'openai':
         config['OPENAI_API_KEY'] = input("   OpenAI API Key: ").strip()
         config['API_ENDPOINT'] = input("   API endpoint [https://api.openai.com/v1/chat/completions]: ").strip() or 'https://api.openai.com/v1/chat/completions'
-        config['DEFAULT_MODEL'] = input("   Model [gpt-6-luna]: ").strip() or 'gpt-6-luna'
+        config['DEFAULT_MODEL'] = input(f"   Model [{OPENAI_DEFAULT_MODEL}]: ").strip() or OPENAI_DEFAULT_MODEL
 
     config['PORT'] = input("\n2️⃣  Web server port [5000]: ").strip() or '5000'
     config['DEFAULT_SOURCE_LANGUAGE'] = input("3️⃣  Default source language [English]: ").strip() or 'English'

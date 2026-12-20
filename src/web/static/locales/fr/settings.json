@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ Utilisation de la liste interne de modèles OpenAI{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ Impossible d'atteindre le point d'accès : {{error}}",
   "openai_connection_error_log": "⚠️ Erreur de connexion : {{error}}",
-  "openai_models_common_log": "✅ Modèles OpenAI chargés (modèles courants)",
   "openrouter_models_loaded_log": "✅ {{count}} modèles texte OpenRouter chargés (triés par prix, du moins cher au plus cher)",
   "openrouter_default_error": "Impossible de charger les modèles depuis l'API OpenRouter",
   "openrouter_fallback_warn": "⚠️ {{message}}. Utilisation de la liste de repli.",

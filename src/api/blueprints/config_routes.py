@@ -65,6 +65,7 @@ import src.config as _config
 from src.config import reload_config
 from src import __version__
 from src.core.llm.base import normalize_api_keys
+from src.utils.openai_models import OPENAI_DEFAULT_MODEL, OPENAI_STATIC_MODELS
 from src.api.api_keys import resolve_api_key as _resolve_api_key
 from src.core.llm.credentials import PROVIDER_KEY_SETTINGS
 from src.api.services.endpoint_validator import EndpointValidator
@@ -680,10 +681,7 @@ def create_config_blueprint(server_session_id=None):
         parsed_base = urlparse(base_url)
         is_official_openai = parsed_base.hostname == 'api.openai.com'
 
-        openai_static_models = [
-            {'id': 'gpt-6-luna', 'name': 'GPT-6 Luna'},
-            {'id': 'gpt-6.1-terra', 'name': 'GPT-6.1 Terra'},
-        ]
+        openai_static_models = [dict(m) for m in OPENAI_STATIC_MODELS]
 
         fetch_error = None
         try:
@@ -722,7 +720,7 @@ def create_config_blueprint(server_session_id=None):
                         if _config.DEFAULT_MODEL and _config.DEFAULT_MODEL in model_ids:
                             default_model = _config.DEFAULT_MODEL
                         else:
-                            default_model = model_ids[0] if model_ids else 'gpt-6-luna'
+                            default_model = model_ids[0]
 
                         return jsonify({
                             "models": models,
@@ -765,7 +763,7 @@ def create_config_blueprint(server_session_id=None):
         if _config.DEFAULT_MODEL and _config.DEFAULT_MODEL in model_ids:
             fallback_default = _config.DEFAULT_MODEL
         else:
-            fallback_default = "gpt-6-luna"
+            fallback_default = OPENAI_DEFAULT_MODEL
         return jsonify({
             "models": openai_static_models,
             "model_names": model_ids,

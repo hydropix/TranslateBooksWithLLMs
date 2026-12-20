@@ -14,6 +14,8 @@ from typing import Optional
 
 from dotenv import load_dotenv
 
+from src.utils.openai_models import OPENAI_DEFAULT_MODEL
+
 load_dotenv()
 
 
@@ -85,7 +87,7 @@ class OpenAICompatibleConfig:
         )
     )
     default_model: str = field(
-        default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-6-luna")
+        default_factory=lambda: os.getenv("OPENAI_MODEL", OPENAI_DEFAULT_MODEL)
     )
     context_window: int = field(
         default_factory=lambda: int(os.getenv("OPENAI_NUM_CTX", os.getenv("OLLAMA_NUM_CTX", "2048")))

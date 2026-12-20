@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ Integrierte OpenAI-Modellliste wird verwendet{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ Endpunkt konnte nicht erreicht werden: {{error}}",
   "openai_connection_error_log": "⚠️ Verbindungsfehler: {{error}}",
-  "openai_models_common_log": "✅ OpenAI-Modelle geladen (übliche Modelle)",
   "openrouter_models_loaded_log": "✅ {{count}} OpenRouter-Textmodelle geladen (nach Preis sortiert, günstigste zuerst)",
   "openrouter_default_error": "Modelle konnten nicht von der OpenRouter-API geladen werden",
   "openrouter_fallback_warn": "⚠️ {{message}}. Fallback-Liste wird verwendet.",

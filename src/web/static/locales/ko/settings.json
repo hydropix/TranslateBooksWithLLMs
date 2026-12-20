@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ 내장 OpenAI 모델 목록 사용 중{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ 엔드포인트에 도달할 수 없습니다: {{error}}",
   "openai_connection_error_log": "⚠️ 연결 오류: {{error}}",
-  "openai_models_common_log": "✅ OpenAI 모델이 로드되었습니다 (일반 모델)",
   "openrouter_models_loaded_log": "✅ OpenRouter 텍스트 모델 {{count}}개가 로드되었습니다 (가격순, 가장 저렴한 순)",
   "openrouter_default_error": "OpenRouter API에서 모델을 로드할 수 없습니다",
   "openrouter_fallback_warn": "⚠️ {{message}}. 대체 목록을 사용합니다.",

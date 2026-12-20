@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ Using built-in OpenAI model list{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ Could not reach endpoint: {{error}}",
   "openai_connection_error_log": "⚠️ Connection error: {{error}}",
-  "openai_models_common_log": "✅ OpenAI models loaded (common models)",
   "openrouter_models_loaded_log": "✅ {{count}} OpenRouter text models loaded (sorted by price, cheapest first)",
   "openrouter_default_error": "Could not load models from OpenRouter API",
   "openrouter_fallback_warn": "⚠️ {{message}}. Using fallback list.",

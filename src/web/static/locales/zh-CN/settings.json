@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ 使用内置的 OpenAI 模型列表{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ 无法访问端点：{{error}}",
   "openai_connection_error_log": "⚠️ 连接错误：{{error}}",
-  "openai_models_common_log": "✅ 已加载 OpenAI 模型（常见模型）",
   "openrouter_models_loaded_log": "✅ 已加载 {{count}} 个 OpenRouter 文本模型（按价格升序排列）",
   "openrouter_default_error": "无法从 OpenRouter API 加载模型",
   "openrouter_fallback_warn": "⚠️ {{message}}。将使用回退列表。",

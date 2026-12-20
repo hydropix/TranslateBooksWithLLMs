@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ Usando la lista integrada de modelos de OpenAI{{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ No se pudo contactar con el endpoint: {{error}}",
   "openai_connection_error_log": "⚠️ Error de conexión: {{error}}",
-  "openai_models_common_log": "✅ Modelos de OpenAI cargados (modelos comunes)",
   "openrouter_models_loaded_log": "✅ {{count}} modelos de texto de OpenRouter cargados (ordenados por precio, los más baratos primero)",
   "openrouter_default_error": "No se pudieron cargar los modelos desde la API de OpenRouter",
   "openrouter_fallback_warn": "⚠️ {{message}}. Usando lista alternativa.",

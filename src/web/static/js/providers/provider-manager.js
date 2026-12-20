@@ -23,14 +23,6 @@ import {
 } from './provider-select-helpers.js';
 
 /**
- * Common OpenAI models list
- */
-const OPENAI_MODELS = [
-    { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
-    { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' }
-];
-
-/**
  * Fallback DeepSeek models list (used when API fetch fails)
  */
 const DEEPSEEK_FALLBACK_MODELS = [
@@ -257,16 +249,15 @@ function handleRequestError(ctx, error) {
     StatusManager.setError(error.message);
 }
 
-/** Last-resort static list for the official OpenAI host. */
-function applyOpenAIStaticFallback() {
-    populateModelSelect(OPENAI_MODELS, null, 'openai');
-    MessageLogger.addLog(t('settings:openai_models_common_log'));
-
-    SettingsManager.applyPendingModelSelection();
-    ModelDetector.checkAndShowRecommendation();
-
-    StateManager.setState('models.availableModels', OPENAI_MODELS.map(m => m.value));
-    StatusManager.setConnected('openai', OPENAI_MODELS.length);
+/**
+ * No usable OpenAI model list: show the error and leave the select empty.
+ * The built-in catalog for api.openai.com lives on the server only
+ * (src/utils/openai_models.py) and arrives as status "openai_static".
+ */
+function showOpenAIModelsError(ctx, errorMsg) {
+    setPlaceholderOption(ctx.modelSelect, 'settings:search_models_no_check_endpoint');
+    StateManager.setState('models.availableModels', []);
+    StatusManager.setError(errorMsg);
 }
 
 /**
@@ -344,17 +335,16 @@ const MODEL_LOADERS = {
     },
 
     /**
-     * OpenAI-compatible endpoints. For api.openai.com, falls back to a static
-     * cloud list if the live fetch fails. For any custom endpoint, surfaces
-     * the error instead of falling back, since the cloud model names would
-     * not exist on a local server.
+     * OpenAI-compatible endpoints. For api.openai.com the server answers with
+     * its built-in catalog ("openai_static") when the live fetch fails. Any
+     * other failure, and every custom endpoint failure, surfaces the error:
+     * the client keeps no model list of its own.
      */
     openai: {
         loadingKey: 'settings:search_models_loading',
         apiKeyInput: 'openaiApiKey',
         prepare: (ctx) => {
             ctx.apiEndpoint = DomHelpers.getValue('openaiEndpoint') || 'https://api.openai.com/v1/chat/completions';
-            ctx.isOfficialOpenAI = /^https?:\/\/api\.openai\.com(\/|$)/i.test(ctx.apiEndpoint);
             const isLocalHttps = /^https:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(ctx.apiEndpoint);
             if (isLocalHttps) {
                 MessageLogger.addLog(t('settings:openai_local_https_warning_log', { host: ctx.apiEndpoint.slice(8) }));
@@ -373,16 +363,6 @@ const MODEL_LOADERS = {
                 return;
             }
 
-            if (data.status === 'openai_error') {
-                const errorMsg = data.error || t('settings:openai_endpoint_error_default');
-                MessageLogger.showMessage(t('settings:openai_endpoint_error_warning', { error: errorMsg }), 'warning');
-                MessageLogger.addLog(t('settings:openai_endpoint_error_log', { error: errorMsg }));
-                setPlaceholderOption(ctx.modelSelect, 'settings:search_models_no_check_endpoint');
-                StateManager.setState('models.availableModels', []);
-                StatusManager.setError(errorMsg);
-                return;
-            }
-
             if (data.status === 'openai_static' && hasModels) {
                 const reason = data.error ? ` (${data.error})` : '';
                 MessageLogger.showMessage(t('settings:openai_static_warning', { reason }), 'warning');
@@ -398,22 +378,16 @@ const MODEL_LOADERS = {
                 return;
             }
 
-            // Any other answer: last-resort static list
-            applyOpenAIStaticFallback();
+            // openai_error, or any other answer: surface the error
+            const errorMsg = data.error || t('settings:openai_endpoint_error_default');
+            MessageLogger.showMessage(t('settings:openai_endpoint_error_warning', { error: errorMsg }), 'warning');
+            MessageLogger.addLog(t('settings:openai_endpoint_error_log', { error: errorMsg }));
+            showOpenAIModelsError(ctx, errorMsg);
         },
         onError: (ctx, error) => {
             MessageLogger.showMessage(t('settings:openai_cannot_reach_endpoint', { error: error.message }), 'warning');
             MessageLogger.addLog(t('settings:openai_connection_error_log', { error: error.message }));
-
-            if (!ctx.isOfficialOpenAI) {
-                setPlaceholderOption(ctx.modelSelect, 'settings:search_models_no_check_endpoint');
-                StateManager.setState('models.availableModels', []);
-                StatusManager.setError(error.message);
-                return;
-            }
-
-            // Last-resort static fallback, only for the official OpenAI host
-            applyOpenAIStaticFallback();
+            showOpenAIModelsError(ctx, error.message);
         },
     },
 

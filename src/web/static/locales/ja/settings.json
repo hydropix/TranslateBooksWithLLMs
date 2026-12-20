@@ -171,7 +171,6 @@
   "openai_static_log": "⚠️ 組み込みの OpenAI モデルリストを使用します {{reason}}",
   "openai_cannot_reach_endpoint": "⚠️ エンドポイントに到達できませんでした: {{error}}",
   "openai_connection_error_log": "⚠️ 接続エラー: {{error}}",
-  "openai_models_common_log": "✅ OpenAI モデルを読み込みました (一般的なモデル)",
   "openrouter_models_loaded_log": "✅ {{count}} 個の OpenRouter テキストモデルを読み込みました (価格の安い順)",
   "openrouter_default_error": "OpenRouter API からモデルを読み込めませんでした",
   "openrouter_fallback_warn": "⚠️ {{message}}。フォールバックリストを使用します。",

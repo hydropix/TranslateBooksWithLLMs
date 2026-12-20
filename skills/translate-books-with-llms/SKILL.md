@@ -110,7 +110,7 @@ the environment / `.env`, so it is **not** on the command line:
 ```bash
 # OPENROUTER_API_KEY is set in the environment or .env beforehand
 python translate.py -i "book.epub" -sl English -tl French \
-    --provider openrouter -m anthropic/claude-sonnet-4
+    --provider openrouter -m anthropic/claude-sonnet-5.5
 ```
 
 Recognized environment variables: `OPENROUTER_API_KEY`, `GEMINI_API_KEY`,

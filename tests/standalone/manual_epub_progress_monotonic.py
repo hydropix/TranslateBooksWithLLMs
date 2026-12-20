@@ -38,7 +38,7 @@ async def run() -> int:
     if not api_key:
         print("FAIL: POE_API_KEY is not set in .env")
         return 1
-    model = os.getenv("POE_MODEL", "Claude-Sonnet-4").strip() or "Claude-Sonnet-4"
+    model = os.getenv("POE_MODEL", "claude-sonnet-5.5").strip() or "claude-sonnet-5.5"
 
     samples = []  # list of (completed, total)
 

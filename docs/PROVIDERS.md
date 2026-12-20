@@ -100,7 +100,7 @@ Access to 200+ models from multiple providers through a single API.
 python translate.py -i book.txt -o book_fr.txt \
     --provider openrouter \
     --openrouter_api_key sk-or-v1-your-key \
-    -m anthropic/claude-sonnet-4
+    -m anthropic/claude-sonnet-5.5
 ```
 
 Browse models and pricing: [openrouter.ai/models](https://openrouter.ai/models)
@@ -284,7 +284,7 @@ Single key, many models — Claude, GPT, Gemini, Llama, Mistral, DeepSeek and mo
 
 1. Get API key at [poe.com/api_key](https://poe.com/api_key)
 2. In TBL: Select "Poe", enter your key
-3. Pick a model name from [poe.com](https://poe.com/) (case-sensitive, e.g. `Claude-Sonnet-4`)
+3. Pick a model name from [poe.com](https://poe.com/) (case-sensitive, e.g. `claude-sonnet-5.5`)
 
 ### CLI Example
 
@@ -292,7 +292,7 @@ Single key, many models — Claude, GPT, Gemini, Llama, Mistral, DeepSeek and mo
 python translate.py -i book.txt -o book_fr.txt \
     --provider poe \
     --poe_api_key your-key \
-    -m Claude-Sonnet-4
+    -m claude-sonnet-5.5
 ```
 
 > Poe usage is metered in points — each model has its own cost. Check the model card on poe.com for the rate.

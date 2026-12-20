@@ -70,19 +70,24 @@ class OpenRouterProvider(OpenAIChatProvider):
     # Fallback text-only models (sorted by cost, cheapest first)
     FALLBACK_MODELS = [
         # === CHEAP MODELS ===
-        "google/gemini-2.0-flash-001",
-        "meta-llama/llama-3.3-70b-instruct",
-        "qwen/qwen-2.5-72b-instruct",
-        "mistralai/mistral-small-24b-instruct-2501",
+        "qwen/qwen4-35b-a3b",
+        "z-ai/glm-5.3-flash",
+        "mistralai/mistral-5-flash",
+        "deepseek/deepseek-v4-flash",
+        "openai/gpt-6-luna",
+        "anthropic/claude-haiku-5.5",
         # === MID-TIER MODELS ===
-        "anthropic/claude-3-5-haiku-20241022",
-        "openai/gpt-4o-mini",
-        "google/gemini-1.5-pro",
-        "deepseek/deepseek-chat",
+        "google/gemini-3.5-flash-lite",
+        "meta-llama/llama-4-maverick",
+        "mistralai/mistral-large-4-0",
+        "google/gemini-3.6-flash",
+        "deepseek/deepseek-v4-pro",
+        "openai/gpt-6.1-terra",
+        "qwen/qwen4-max",
         # === PREMIUM MODELS ===
-        "anthropic/claude-sonnet-4",
-        "openai/gpt-4o",
-        "anthropic/claude-3-5-sonnet-20241022",
+        "google/gemini-4-hydrogen",
+        "anthropic/claude-sonnet-5.5",
+        "openai/gpt-6.2-sol",
     ]
 
     # --- Reasoning override ------------------------------------------------
@@ -111,7 +116,7 @@ class OpenRouterProvider(OpenAIChatProvider):
     def __init__(
         self,
         api_key: Union[str, List[str]],
-        model: str = "anthropic/claude-sonnet-4",
+        model: str = "anthropic/claude-sonnet-5.5",
         disable_thinking: bool = OPENROUTER_DISABLE_THINKING,
         *,
         retry_policy: Optional[RetryPolicy] = None,
@@ -123,7 +128,7 @@ class OpenRouterProvider(OpenAIChatProvider):
 
         Args:
             api_key: OpenRouter API key
-            model: Model identifier (default: anthropic/claude-sonnet-4)
+            model: Model identifier (default: anthropic/claude-sonnet-5.5)
             disable_thinking: Turn reasoning off (or down to the lowest effort
                 on models where it is mandatory). Reasoning tokens are billed
                 as output: DeepSeek V4.1 Flash was seen producing 4.7k-31k

@@ -24,7 +24,7 @@ DEFAULT_PORT = int(os.environ.get("E2E_PORT", "5099"))
 # meaningless to Poe and vice versa; E2E_MODEL still wins when set explicitly.
 _DEFAULT_MODELS = {
     "gemini": "gemini-2.5-flash",
-    "poe": "Claude-Sonnet-4",
+    "poe": "claude-sonnet-5.5",
     "openai": "gpt-4o-mini",
 }
 E2E_PROVIDER = os.environ.get("E2E_PROVIDER", "gemini").strip().lower()

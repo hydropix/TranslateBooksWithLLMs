@@ -40,13 +40,13 @@ class PoeProvider(OpenAIChatProvider):
 
     Configuration:
         endpoint: https://api.poe.com/v1/chat/completions
-        model: Bot name on Poe (e.g., "Claude-Sonnet-4", "GPT-4o")
+        model: Bot name on Poe (e.g., "claude-sonnet-5.5", "gpt-5.2")
         api_key: Poe API key (get from https://poe.com/api_key)
 
     Example:
         >>> provider = PoeProvider(
         ...     api_key="your-poe-api-key",
-        ...     model="Claude-Sonnet-4"
+        ...     model="claude-sonnet-5.5"
         ... )
         >>> response = await provider.generate("Translate: Hello")
     """
@@ -124,7 +124,7 @@ class PoeProvider(OpenAIChatProvider):
     def __init__(
         self,
         api_key: Union[str, List[str]],
-        model: str = "Claude-Sonnet-4",
+        model: str = "claude-sonnet-5.5",
         api_endpoint: Optional[str] = None,
         disable_thinking: bool = POE_DISABLE_THINKING,
         disable_web_search: bool = POE_DISABLE_WEB_SEARCH,
@@ -138,7 +138,7 @@ class PoeProvider(OpenAIChatProvider):
 
         Args:
             api_key: Poe API key (get from https://poe.com/api_key)
-            model: Bot name on Poe (default: Claude-Sonnet-4)
+            model: Bot name on Poe (default: claude-sonnet-5.5)
             api_endpoint: Optional custom API endpoint (default: https://api.poe.com/v1)
             disable_thinking: Ask the bot for its lowest reasoning setting.
                 Translation gains nothing from reasoning tokens but pays for

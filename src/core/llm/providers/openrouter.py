@@ -116,7 +116,7 @@ class OpenRouterProvider(OpenAIChatProvider):
     def __init__(
         self,
         api_key: Union[str, List[str]],
-        model: str = "anthropic/claude-sonnet-4",
+        model: str = "anthropic/claude-sonnet-5.5",
         disable_thinking: bool = OPENROUTER_DISABLE_THINKING,
         *,
         retry_policy: Optional[RetryPolicy] = None,
@@ -128,7 +128,7 @@ class OpenRouterProvider(OpenAIChatProvider):
 
         Args:
             api_key: OpenRouter API key
-            model: Model identifier (default: anthropic/claude-sonnet-4)
+            model: Model identifier (default: anthropic/claude-sonnet-5.5)
             disable_thinking: Turn reasoning off (or down to the lowest effort
                 on models where it is mandatory). Reasoning tokens are billed
                 as output: DeepSeek V4.1 Flash was seen producing 4.7k-31k

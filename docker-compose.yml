@@ -72,7 +72,7 @@ services:
       # - DEEPSEEK_DISABLE_THINKING=true
 
       # - POE_API_KEY=
-      # - POE_MODEL=Claude-Sonnet-4
+      # - POE_MODEL=claude-sonnet-5.5
 
       # - NIM_API_KEY=
       # - NIM_MODEL=meta/llama-3.1-8b-instruct

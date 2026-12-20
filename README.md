@@ -119,7 +119,7 @@ python translate.py -i book.epub -sl English -tl Chinese
 
 # With OpenRouter
 python translate.py -i book.txt --provider openrouter \
-    --openrouter_api_key YOUR_KEY -m anthropic/claude-sonnet-4 -tl French
+    --openrouter_api_key YOUR_KEY -m anthropic/claude-sonnet-5.5 -tl French
 
 # With OpenAI
 python translate.py -i book.txt --provider openai \
@@ -139,7 +139,7 @@ python translate.py -i book.txt --provider deepseek \
 
 # With Poe
 python translate.py -i book.txt --provider poe \
-    --poe_api_key YOUR_KEY -m Claude-Sonnet-4 -tl French
+    --poe_api_key YOUR_KEY -m claude-sonnet-5.5 -tl French
 
 # With NVIDIA NIM
 python translate.py -i book.txt --provider nim \

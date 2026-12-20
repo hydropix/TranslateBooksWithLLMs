@@ -154,7 +154,7 @@ python translate.py -i book.txt -o book_fr.txt -m qwen3:14b
 python translate.py -i book.txt -o book_fr.txt \
     --provider openrouter \
     --openrouter_api_key sk-or-v1-xxx \
-    -m anthropic/claude-sonnet-4
+    -m anthropic/claude-sonnet-5.5
 
 # OpenAI
 python translate.py -i book.txt -o book_fr.txt \
@@ -184,7 +184,7 @@ python translate.py -i book.txt -o book_fr.txt \
 python translate.py -i book.txt -o book_fr.txt \
     --provider poe \
     --poe_api_key xxx \
-    -m Claude-Sonnet-4
+    -m claude-sonnet-5.5
 
 # NVIDIA NIM
 python translate.py -i book.txt -o book_fr.txt \

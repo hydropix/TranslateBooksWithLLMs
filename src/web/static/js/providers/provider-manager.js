@@ -39,70 +39,64 @@ const DEEPSEEK_FALLBACK_MODELS = [
  */
 const POE_FALLBACK_MODELS = [
     // === Anthropic Claude ===
+    { value: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5 (1M ctx)', group: 'Anthropic' },
+    { value: 'claude-haiku-5.5', label: 'Claude Haiku 5.5 (1M ctx)', group: 'Anthropic' },
+    { value: 'claude-opus-4.8', label: 'Claude Opus 4.8 (1M ctx)', group: 'Anthropic' },
+    { value: 'claude-sonnet-4.6', label: 'Claude Sonnet 4.6 (983k ctx)', group: 'Anthropic' },
     { value: 'claude-opus-4.5', label: 'Claude Opus 4.5 (196k ctx)', group: 'Anthropic' },
-    { value: 'claude-opus-4.1', label: 'Claude Opus 4.1 (196k ctx)', group: 'Anthropic' },
-    { value: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5 (983k ctx)', group: 'Anthropic' },
+    { value: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5 (196k ctx)', group: 'Anthropic' },
     { value: 'claude-haiku-4.5', label: 'Claude Haiku 4.5 (192k ctx)', group: 'Anthropic' },
-    { value: 'Claude-Sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic' },
-    { value: 'Claude-3.5-Sonnet', label: 'Claude 3.5 Sonnet', group: 'Anthropic' },
-    { value: 'Claude-3.5-Haiku', label: 'Claude 3.5 Haiku', group: 'Anthropic' },
 
     // === OpenAI GPT ===
-    { value: 'gpt-5', label: 'GPT-5 (400k ctx)', group: 'OpenAI' },
-    { value: 'gpt-5-mini', label: 'GPT-5 Mini (400k ctx)', group: 'OpenAI' },
-    { value: 'gpt-5-nano', label: 'GPT-5 Nano (400k ctx)', group: 'OpenAI' },
     { value: 'gpt-5.2', label: 'GPT-5.2 (400k ctx)', group: 'OpenAI' },
     { value: 'gpt-5.1', label: 'GPT-5.1 (400k ctx)', group: 'OpenAI' },
-    { value: 'o3-pro', label: 'o3 Pro (200k ctx, reasoning)', group: 'OpenAI' },
-    { value: 'GPT-4o', label: 'GPT-4o (128k ctx)', group: 'OpenAI' },
-    { value: 'GPT-4o-Mini', label: 'GPT-4o Mini', group: 'OpenAI' },
+    { value: 'gpt-4.1', label: 'GPT-4.1 (1M ctx)', group: 'OpenAI' },
+    { value: 'gpt-4.1-mini', label: 'GPT-4.1 Mini (1M ctx)', group: 'OpenAI' },
+    { value: 'gpt-oss-120b', label: 'GPT-OSS 120B', group: 'OpenAI' },
 
     // === Google Gemini ===
-    { value: 'gemini-3-pro', label: 'Gemini 3 Pro (1M ctx)', group: 'Google' },
+    { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (1M ctx)', group: 'Google' },
+    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (1M ctx)', group: 'Google' },
+    { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (1M ctx)', group: 'Google' },
+    { value: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro (1M ctx)', group: 'Google' },
     { value: 'gemini-3-flash', label: 'Gemini 3 Flash (1M ctx)', group: 'Google' },
-    { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (1M ctx)', group: 'Google' },
-    { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (1M ctx)', group: 'Google' },
-    { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (1M ctx)', group: 'Google' },
 
     // === xAI Grok ===
-    { value: 'grok-4', label: 'Grok 4 (256k ctx)', group: 'xAI' },
-    { value: 'grok-4.1-fast-reasoning', label: 'Grok 4.1 Fast Reasoning (2M ctx)', group: 'xAI' },
-    { value: 'grok-4-fast-reasoning', label: 'Grok 4 Fast Reasoning (2M ctx)', group: 'xAI' },
-    { value: 'grok-4-fast-non-reasoning', label: 'Grok 4 Fast Non-Reasoning (2M ctx)', group: 'xAI' },
+    { value: 'grok-4.7', label: 'Grok 4.7 (500k ctx)', group: 'xAI' },
+    { value: 'grok-4.3', label: 'Grok 4.3 (1M ctx)', group: 'xAI' },
 
     // === DeepSeek ===
-    { value: 'deepseek-r1', label: 'DeepSeek R1 (160k ctx, reasoning)', group: 'DeepSeek' },
-    { value: 'deepseek-v3.2', label: 'DeepSeek V3.2 (164k ctx)', group: 'DeepSeek' },
-    { value: 'deepseek-v3.2-exp', label: 'DeepSeek V3.2 Exp (160k ctx)', group: 'DeepSeek' },
+    { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro (1M ctx)', group: 'DeepSeek' },
+    { value: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash (1M ctx)', group: 'DeepSeek' },
+    { value: 'deepseek-v3.2', label: 'DeepSeek V3.2 (128k ctx)', group: 'DeepSeek' },
 
     // === Qwen (Alibaba) ===
-    { value: 'qwen3-max-thinking', label: 'Qwen3 Max Thinking (256k ctx)', group: 'Qwen' },
-    { value: 'qwen3-next-80b', label: 'Qwen3 Next 80B (65k ctx)', group: 'Qwen' },
-    { value: 'qwen-3-next-80b-think', label: 'Qwen3 Next 80B Think (65k ctx)', group: 'Qwen' },
+    { value: 'qwen4-max', label: 'Qwen4 Max (1M ctx)', group: 'Qwen' },
+    { value: 'qwen3.8-flash', label: 'Qwen3.8 Flash (991k ctx)', group: 'Qwen' },
 
     // === GLM (Zhipu) ===
-    { value: 'glm-4.7', label: 'GLM 4.7 (131k ctx)', group: 'GLM' },
-    { value: 'glm-4.7-n', label: 'GLM 4.7-N (205k ctx)', group: 'GLM' },
+    { value: 'glm-5.3', label: 'GLM 5.3 (1M ctx)', group: 'GLM' },
+    { value: 'glm-5.3-flash', label: 'GLM 5.3 Flash (1M ctx)', group: 'GLM' },
     { value: 'glm-4.7-flash', label: 'GLM 4.7 Flash (200k ctx)', group: 'GLM' },
-    { value: 'glm-4.6', label: 'GLM 4.6 (205k ctx)', group: 'GLM' },
+    { value: 'glm-4.6', label: 'GLM 4.6 (203k ctx)', group: 'GLM' },
 
     // === Mistral ===
-    { value: 'mistral-medium-3.1', label: 'Mistral Medium 3.1 (131k ctx)', group: 'Mistral' },
-    { value: 'Mistral-Large', label: 'Mistral Large', group: 'Mistral' },
-    { value: 'Codestral', label: 'Codestral', group: 'Mistral' },
+    { value: 'mistral-large-4', label: 'Mistral Large 4 (524k ctx)', group: 'Mistral' },
+    { value: 'mistral-5-flash', label: 'Mistral 5 Flash (1M ctx)', group: 'Mistral' },
 
     // === MiniMax ===
+    { value: 'minimax-m3', label: 'MiniMax M3 (512k ctx)', group: 'MiniMax' },
+    { value: 'minimax-m2.5', label: 'MiniMax M2.5 (197k ctx)', group: 'MiniMax' },
     { value: 'minimax-m2.1', label: 'MiniMax M2.1 (205k ctx)', group: 'MiniMax' },
-    { value: 'minimax-m2', label: 'MiniMax M2 (200k ctx)', group: 'MiniMax' },
 
     // === Amazon Nova ===
-    { value: 'nova-premier-1.0', label: 'Nova Premier 1.0 (1M ctx)', group: 'Amazon' },
-    { value: 'nova-pro-1.0', label: 'Nova Pro 1.0 (300k ctx)', group: 'Amazon' },
-    { value: 'nova-lite-1.0', label: 'Nova Lite 1.0 (300k ctx)', group: 'Amazon' },
-    { value: 'nova-micro-1.0', label: 'Nova Micro 1.0 (128k ctx)', group: 'Amazon' },
+    { value: 'nova-pro-1.0', label: 'Nova Pro 1.0', group: 'Amazon' },
+    { value: 'nova-lite-1.0', label: 'Nova Lite 1.0', group: 'Amazon' },
+    { value: 'nova-micro-1.0', label: 'Nova Micro 1.0', group: 'Amazon' },
 
     // === Other ===
-    { value: 'kimi-k2-thinking', label: 'Kimi K2 Thinking (256k ctx)', group: 'Other' },
+    { value: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro (1M ctx)', group: 'Other' },
+    { value: 'kimi-k2.6', label: 'Kimi K2.6 (262k ctx)', group: 'Other' },
     { value: 'manus', label: 'Manus (Autonomous Agent)', group: 'Other' },
 
     // === Poe Assistant Bots ===
@@ -116,16 +110,13 @@ const POE_FALLBACK_MODELS = [
  * See all models at: https://build.nvidia.com/explore/discover
  */
 const NIM_FALLBACK_MODELS = [
-    { value: 'meta/llama-3.1-8b-instruct', label: 'Llama 3.1 8B Instruct (128k ctx)' },
-    { value: 'meta/llama-3.1-70b-instruct', label: 'Llama 3.1 70B Instruct (128k ctx)' },
-    { value: 'meta/llama-3.1-405b-instruct', label: 'Llama 3.1 405B Instruct (128k ctx)' },
-    { value: 'meta/llama-3.2-1b-instruct', label: 'Llama 3.2 1B Instruct (128k ctx)' },
-    { value: 'meta/llama-3.2-3b-instruct', label: 'Llama 3.2 3B Instruct (128k ctx)' },
-    { value: 'mistralai/mistral-nemo-12b-instruct', label: 'Mistral Nemo 12B Instruct (128k ctx)' },
-    { value: 'mistralai/mixtral-8x7b-instruct-v0.1', label: 'Mixtral 8x7B Instruct v0.1 (32k ctx)' },
-    { value: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Llama 3.1 Nemotron 70B Instruct (128k ctx)' },
-    { value: 'deepseek-ai/deepseek-v3', label: 'DeepSeek V3 (128k ctx)' },
-    { value: 'deepseek-ai/deepseek-r1', label: 'DeepSeek R1 (128k ctx)' }
+    { value: 'moonshotai/kimi-k3.1-pro', label: 'Kimi K3.1 Pro' },
+    { value: 'qwen/qwen4-35b-a3b', label: 'Qwen4 35B A3B' },
+    { value: 'z-ai/glm-5.3-flash', label: 'GLM 5.3 Flash' },
+    { value: 'minimaxai/minimax-m3.1-flash', label: 'MiniMax M3.1 Flash' },
+    { value: 'nvidia/nemotron-3-ultra-550b-a55b', label: 'Nemotron 3 Ultra 550B A55B' },
+    { value: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'Nemotron 3.5 Lightning 30B A3B' },
+    { value: 'google/gemma-3-12b-it', label: 'Gemma 3 12B IT' }
 ];
 
 /**
@@ -134,19 +125,24 @@ const NIM_FALLBACK_MODELS = [
  */
 const OPENROUTER_FALLBACK_MODELS = [
     // Cheap models
-    { value: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash' },
-    { value: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B' },
-    { value: 'qwen/qwen-2.5-72b-instruct', label: 'Qwen 2.5 72B' },
-    { value: 'mistralai/mistral-small-24b-instruct-2501', label: 'Mistral Small 24B' },
+    { value: 'qwen/qwen4-35b-a3b', label: 'Qwen4 35B A3B' },
+    { value: 'z-ai/glm-5.3-flash', label: 'GLM 5.3 Flash' },
+    { value: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash' },
+    { value: 'deepseek/deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
+    { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna' },
+    { value: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5' },
     // Mid-tier models
-    { value: 'anthropic/claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
-    { value: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' },
-    { value: 'google/gemini-1.5-pro', label: 'Gemini 1.5 Pro' },
-    { value: 'deepseek/deepseek-chat', label: 'DeepSeek Chat' },
+    { value: 'google/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+    { value: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick' },
+    { value: 'mistralai/mistral-large-4-0', label: 'Mistral Large 4' },
+    { value: 'google/gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+    { value: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+    { value: 'openai/gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+    { value: 'qwen/qwen4-max', label: 'Qwen4 Max' },
     // Premium models
-    { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
-    { value: 'openai/gpt-4o', label: 'GPT-4o' },
-    { value: 'anthropic/claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' }
+    { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+    { value: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5' },
+    { value: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol' }
 ];
 
 /**
@@ -402,7 +398,7 @@ const MODEL_LOADERS = {
         emptyDefaultKey: 'settings:openrouter_default_error',
         fallback: {
             models: OPENROUTER_FALLBACK_MODELS,
-            defaultModel: 'anthropic/claude-sonnet-4',
+            defaultModel: 'anthropic/claude-sonnet-5.5',
             emptyMessageKey: 'settings:openrouter_fallback_warn',
             emptyLogKey: 'settings:openrouter_fallback_log',
             errorMessageKey: 'settings:openrouter_fetch_error_msg',
@@ -452,7 +448,7 @@ const MODEL_LOADERS = {
         emptyDefaultKey: 'settings:nim_default_error',
         fallback: {
             models: NIM_FALLBACK_MODELS,
-            defaultModel: 'meta/llama-3.1-70b-instruct',
+            defaultModel: 'moonshotai/kimi-k3.1-pro',
             // NIM and Poe reuse the generic DeepSeek-named fallback messages.
             emptyMessageKey: 'settings:deepseek_fallback_msg',
             emptyLogKey: 'settings:nim_fallback_log',
@@ -472,7 +468,7 @@ const MODEL_LOADERS = {
         emptyDefaultKey: 'settings:poe_default_error',
         fallback: {
             models: POE_FALLBACK_MODELS,
-            defaultModel: 'Claude-Sonnet-4',
+            defaultModel: 'claude-sonnet-5.5',
             emptyMessageKey: 'settings:deepseek_fallback_msg',
             emptyLogKey: 'settings:poe_fallback_log',
             errorMessageKey: 'settings:deepseek_error_fallback_msg',

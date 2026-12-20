@@ -67,12 +67,12 @@ class PoeProvider(OpenAIChatProvider):
 
     # Fallback models (popular Poe bots for translation)
     FALLBACK_MODELS = [
-        "Claude-Sonnet-4",
-        "Claude-Opus-4.1",
-        "GPT-4o",
-        "Gemini-2.5-Pro",
-        "Llama-3.1-405B",
-        "Grok-4",
+        "claude-sonnet-5.5",
+        "claude-opus-4.8",
+        "gpt-5.2",
+        "gemini-4-hydrogen",
+        "deepseek-v4-pro",
+        "grok-4.7",
     ]
 
     # --- Bot default overrides ---------------------------------------------

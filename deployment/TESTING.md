@@ -232,7 +232,7 @@ docker-compose logs
    LLM_PROVIDER=openai
    OPENAI_API_KEY=your_actual_api_key
    API_ENDPOINT=https://api.openai.com/v1/chat/completions
-   DEFAULT_MODEL=gpt-4o
+   DEFAULT_MODEL=gpt-6-luna
    ```
 
 2. Restart container:

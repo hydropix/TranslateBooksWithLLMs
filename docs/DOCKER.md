@@ -214,7 +214,7 @@ docker run -d \
   -e LLM_PROVIDER=openai \
   -e OPENAI_API_KEY=your_api_key_here \
   -e API_ENDPOINT=https://api.openai.com/v1/chat/completions \
-  -e DEFAULT_MODEL=gpt-4o \
+  -e DEFAULT_MODEL=gpt-6-luna \
   ghcr.io/hydropix/translatebookswithllms:latest
 ```
 

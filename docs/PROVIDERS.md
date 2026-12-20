@@ -168,10 +168,8 @@ Official OpenAI API (GPT models). Uses the same "OpenAI-Compatible" provider in 
 
 ### Models
 
-- `gpt-4o` - Latest GPT-4
-- `gpt-4o-mini` - Smaller, cheaper
-- `gpt-4-turbo`
-- `gpt-3.5-turbo`
+- `gpt-6-luna` - Cheaper, the default
+- `gpt-6.1-terra` - More expensive
 
 ### Setup
 
@@ -187,7 +185,7 @@ Official OpenAI API (GPT models). Uses the same "OpenAI-Compatible" provider in 
 python translate.py -i book.txt -o book_fr.txt \
     --provider openai \
     --openai_api_key sk-your-key \
-    -m gpt-4o
+    -m gpt-6-luna
 ```
 
 Pricing: [openai.com/pricing](https://openai.com/pricing)

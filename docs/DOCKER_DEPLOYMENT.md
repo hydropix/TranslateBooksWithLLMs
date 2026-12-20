@@ -291,7 +291,7 @@ docker-compose exec translatebook python translate.py \
   --provider openai \
   --openai_api_key $OPENAI_API_KEY \
   --api_endpoint https://api.openai.com/v1/chat/completions \
-  -m gpt-4o
+  -m gpt-6-luna
 ```
 
 ### Batch Processing with Docker

@@ -85,7 +85,7 @@ class OpenAICompatibleConfig:
         )
     )
     default_model: str = field(
-        default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-6-luna")
     )
     context_window: int = field(
         default_factory=lambda: int(os.getenv("OPENAI_NUM_CTX", os.getenv("OLLAMA_NUM_CTX", "2048")))

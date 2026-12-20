@@ -681,11 +681,8 @@ def create_config_blueprint(server_session_id=None):
         is_official_openai = parsed_base.hostname == 'api.openai.com'
 
         openai_static_models = [
-            {'id': 'gpt-4o', 'name': 'GPT-4o (Latest)'},
-            {'id': 'gpt-4o-mini', 'name': 'GPT-4o Mini'},
-            {'id': 'gpt-4-turbo', 'name': 'GPT-4 Turbo'},
-            {'id': 'gpt-4', 'name': 'GPT-4'},
-            {'id': 'gpt-3.5-turbo', 'name': 'GPT-3.5 Turbo'}
+            {'id': 'gpt-6-luna', 'name': 'GPT-6 Luna'},
+            {'id': 'gpt-6.1-terra', 'name': 'GPT-6.1 Terra'},
         ]
 
         fetch_error = None
@@ -725,7 +722,7 @@ def create_config_blueprint(server_session_id=None):
                         if _config.DEFAULT_MODEL and _config.DEFAULT_MODEL in model_ids:
                             default_model = _config.DEFAULT_MODEL
                         else:
-                            default_model = model_ids[0] if model_ids else 'gpt-4o'
+                            default_model = model_ids[0] if model_ids else 'gpt-6-luna'
 
                         return jsonify({
                             "models": models,
@@ -752,7 +749,7 @@ def create_config_blueprint(server_session_id=None):
             logger.warning(f"OpenAI-compatible models fetch failed at {base_url}: {e}")
 
         # Custom endpoints get an error rather than the cloud list, because
-        # picking a gpt-4o id and sending it to llama.cpp would 400 at trad time.
+        # picking an OpenAI cloud id and sending it to llama.cpp would 400 at trad time.
         if not is_official_openai:
             return jsonify({
                 "models": [],
@@ -768,7 +765,7 @@ def create_config_blueprint(server_session_id=None):
         if _config.DEFAULT_MODEL and _config.DEFAULT_MODEL in model_ids:
             fallback_default = _config.DEFAULT_MODEL
         else:
-            fallback_default = "gpt-4o"
+            fallback_default = "gpt-6-luna"
         return jsonify({
             "models": openai_static_models,
             "model_names": model_ids,

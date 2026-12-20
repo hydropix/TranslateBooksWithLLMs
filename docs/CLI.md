@@ -160,7 +160,7 @@ python translate.py -i book.txt -o book_fr.txt \
 python translate.py -i book.txt -o book_fr.txt \
     --provider openai \
     --openai_api_key sk-xxx \
-    -m gpt-4o
+    -m gpt-6-luna
 
 # Gemini
 python translate.py -i book.txt -o book_fr.txt \

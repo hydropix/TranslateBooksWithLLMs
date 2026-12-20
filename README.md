@@ -123,7 +123,7 @@ python translate.py -i book.txt --provider openrouter \
 
 # With OpenAI
 python translate.py -i book.txt --provider openai \
-    --openai_api_key YOUR_KEY -m gpt-4o -tl French
+    --openai_api_key YOUR_KEY -m gpt-6-luna -tl French
 
 # With Gemini
 python translate.py -i book.txt --provider gemini \

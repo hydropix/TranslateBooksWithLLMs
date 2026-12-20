@@ -21,6 +21,8 @@ DEFAULT_PRICING = {
         "gemini-1.5-flash":      {"input": 0.075, "output": 0.30, "note": "Legacy"},
     },
     "openai": {
+        "gpt-6-luna":       {"input": 0.10,  "output": 0.50},
+        "gpt-6.1-terra":    {"input": 1.00,  "output": 5.00},
         "gpt-4o":           {"input": 2.50,  "output": 10.00},
         "gpt-4o-mini":      {"input": 0.15,  "output": 0.60},
         "gpt-4.1":          {"input": 2.00,  "output": 8.00},

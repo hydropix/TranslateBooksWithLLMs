@@ -8,6 +8,7 @@ from flask import Blueprint, request, jsonify
 
 from src.api.services.path_validator import PathValidator
 from src.api.translation_state import new_job_id
+from src.utils.security import is_valid_job_id
 from src.core.job import JobConfig, JobConfigError
 from src.core.job.config import parse_term_fix_request
 
@@ -78,6 +79,15 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
     bp = Blueprint('translation', __name__)
 
     uploads_dir = Path(output_dir) / 'uploads'
+
+    @bp.before_request
+    def _reject_invalid_job_id():
+        # Job ids name directories under data/uploads, so a URL segment such
+        # as '..' or 'C:\Users' must be refused before any route sees it.
+        job_id = (request.view_args or {}).get('translation_id')
+        if job_id is not None and not is_valid_job_id(job_id):
+            return jsonify({"error": "Invalid translation id"}), 400
+        return None
 
     @bp.route('/api/translate', methods=['POST'])
     def start_translation_request():

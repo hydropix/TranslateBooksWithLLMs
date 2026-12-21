@@ -21,6 +21,7 @@ from ..rate_limit_handler import compute_wait_time, wait_for_request_slot
 from ..thinking.cache import get_thinking_cache
 from ..thinking.detection import detect_repetition_loop
 from ..thinking.behavior import ThinkingBehavior, _model_matches_pattern
+from ..upstream_detail import describe_exception
 from ..utils.context_detection import ContextDetector
 
 from src.config import (
@@ -37,6 +38,7 @@ class OllamaProvider(LLMProvider):
     """Ollama API provider - uses /api/chat for proper think parameter support"""
 
     DISPLAY_NAME = "Ollama"
+    ENDPOINT_FROM_REQUEST = True
     STATUS_HINTS = {404: "model not found, check `ollama list`"}
 
     def _status_hint(self, status_code: Optional[int]) -> str:
@@ -197,7 +199,7 @@ class OllamaProvider(LLMProvider):
         except Exception as e:
             # If detection fails, use known lists or default to standard
             if self.log_callback:
-                self.log_callback("warning", f"[MODEL DETECTION] Failed for {self.model}: {e}")
+                self.log_callback("warning", f"[MODEL DETECTION] Failed for {self.model}: {describe_exception(e)}")
 
             if self._known_uncontrollable:
                 return ThinkingBehavior.UNCONTROLLABLE
@@ -262,10 +264,11 @@ class OllamaProvider(LLMProvider):
             for header in ("Retry-After", "retry-after", "X-RateLimit-Reset", "x-ratelimit-reset")
         )
         retry_after = compute_wait_time(headers, 0) if hinted else None
+        detail = self._error_detail(error)
         self._log("llm_rate_limit",
-                  f"⚠️ Rate limit reached (HTTP 429) for {request.model}: {error.message}. "
+                  f"⚠️ Rate limit reached (HTTP 429) for {request.model}: {detail}. "
                   f"Translation is being paused - a checkpoint is saved so you can resume later")
-        raise RateLimitError(error.message, retry_after=retry_after, provider="ollama")
+        raise RateLimitError(detail, retry_after=retry_after, provider="ollama")
 
     def _build_payload(self, request: LLMRequest, context_window: int) -> dict:
         # Think parameter by behavior:
@@ -473,7 +476,7 @@ class OllamaProvider(LLMProvider):
         except Exception as e:
             if self.log_callback:
                 self.log_callback("warning",
-                    f"Failed to query model context size: {e}. Using configured value.")
+                    f"Failed to query model context size: {describe_exception(e)}. Using configured value.")
             return self.context_window
 
 

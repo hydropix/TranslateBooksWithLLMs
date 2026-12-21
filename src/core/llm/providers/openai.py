@@ -22,6 +22,7 @@ from .openai_chat import OpenAIChatProvider
 class OpenAICompatibleProvider(OpenAIChatProvider):
     """OpenAI-compatible API provider (llama.cpp, LM Studio, vLLM, OpenAI, NIM, ...)."""
 
+    ENDPOINT_FROM_REQUEST = True
     DISPLAY_NAME = ""  # provider_name is used ("openai", "openai-compatible", "nim")
     STATUS_HINTS = {
         404: "unknown model or wrong endpoint path (expected .../v1/chat/completions)",

@@ -364,6 +364,10 @@ LLM_ENDPOINT_ALLOWLIST=llm.internal.example.com,gateway.example.org
 
 This variable is read at startup only and is deliberately not editable from the web UI. A second rule pairs with it: when a request supplies an endpoint that differs from the configured default, the server refuses to attach the API key stored in `.env` — that request must send its own key, or it is rejected. Together these guarantee a stored credential is never sent to a host the request chose.
 
+### Error messages of a custom endpoint
+
+When other machines can reach the web UI (`HOST=0.0.0.0`, Docker, or `ALLOWED_HOSTS` set), the job log shows the HTTP status and a short reason for a custom endpoint, and the server's full message goes to the application log (the console, or `docker logs`). Full messages are still shown in the UI for the known providers, for hosts in `LLM_ENDPOINT_ALLOWLIST`, for `API_ENDPOINT` and `NIM_API_ENDPOINT`, and for an `OLLAMA_API_ENDPOINT` or `OPENAI_API_ENDPOINT` passed as a real environment variable, as `docker-compose.yml` does. With the default `HOST=127.0.0.1`, nothing is shortened.
+
 ---
 
 ## API Key Rotation

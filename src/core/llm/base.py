@@ -47,6 +47,7 @@ from src.core.llm.rate_limit_handler import (
     is_retryable_http_status,
     wait_for_request_slot,
 )
+from src.core.llm.upstream_detail import known_cause, may_show_upstream_text
 from src.core.llm.utils.error_classification import (
     NEVER_OVERFLOW_STATUSES,
     is_context_overflow_error,
@@ -192,6 +193,8 @@ class LLMProvider(ABC):
 
     #: Provider-specific phrases that also mean "prompt too large".
     OVERFLOW_KEYWORDS: Tuple[str, ...] = ()
+    #: True when a request may choose the server this provider talks to.
+    ENDPOINT_FROM_REQUEST: bool = False
     #: Human-readable name used in logs.
     DISPLAY_NAME: str = ""
 
@@ -347,28 +350,31 @@ class LLMProvider(ABC):
             except httpx.HTTPStatusError as e:
                 error = http_error_to_provider_error(e)
             except httpx.TimeoutException as e:
-                error = ProviderError(
-                    f"request timed out after {timeout:.0f}s ({type(e).__name__})",
-                    retryable=True, transport=True,
-                )
+                text = f"request timed out after {timeout:.0f}s ({type(e).__name__})"
+                error = ProviderError(text, retryable=True, transport=True, safe_message=text)
             except httpx.TransportError as e:
                 error = ProviderError(f"connection error: {type(e).__name__}: {e}", retryable=True,
-                                      transport=True)
+                                      transport=True,
+                                      safe_message=f"connection error: {type(e).__name__}")
             except json.JSONDecodeError as e:
                 error = ProviderError(f"invalid JSON in the response: {e}", retryable=True,
-                                      transport=True)
+                                      transport=True, safe_message="invalid JSON in the response")
             except Exception as e:
                 error = ProviderError(f"unexpected error: {type(e).__name__}: {e}", retryable=True,
-                                      transport=True)
+                                      transport=True,
+                                      safe_message=f"unexpected error: {type(e).__name__}")
             else:
                 if response is None:
-                    error = ProviderError("the provider returned no response", retryable=True,
-                                      transport=True)
+                    text = "the provider returned no response"
+                    error = ProviderError(text, retryable=True, transport=True, safe_message=text)
                 else:
                     self._after_response(response, request)
                     return response
 
             # --- classify the failure -------------------------------------
+            # Classification reads the full error; anything logged to the job
+            # or raised to the caller goes through `detail`.
+            detail = self._error_detail(error)
             if error.rate_limited:
                 if self._key_pool is not None and current_key is not None:
                     rate_limit_events += 1
@@ -383,9 +389,9 @@ class LLMProvider(ABC):
                 self._log("llm_context_overflow",
                           f"❌ [{self.display_name}] prompt too large for the model's context "
                           f"window ({request.context_window or getattr(self, 'context_window', '?')} "
-                          f"tokens): {error.message}. Lower the chunk size or use a model "
+                          f"tokens): {detail}. Lower the chunk size or use a model "
                           f"with a larger context.")
-                raise ContextOverflowError(f"{self.display_name} context overflow: {error.message}")
+                raise ContextOverflowError(f"{self.display_name} context overflow: {detail}")
 
             if await self._retry_without_optional_params(error, request):
                 # One-shot fallback owned by the provider: consumes no attempt.
@@ -405,7 +411,7 @@ class LLMProvider(ABC):
                     hinted = _has_rate_limit_hint(error.headers)
                     raise RateLimitError(
                         f"{self.provider_name} rate limit persisted after "
-                        f"{attempt} attempt(s): {error.message}",
+                        f"{attempt} attempt(s): {detail}",
                         retry_after=compute_wait_time(error.headers, attempt) if hinted else None,
                         provider=self.provider_name,
                     )
@@ -468,12 +474,34 @@ class LLMProvider(ABC):
             f"{error.message} {error.body}", error.status_code, self.OVERFLOW_KEYWORDS,
         )
 
+    def _error_detail(self, error: ProviderError) -> str:
+        """Text of ``error`` that may reach the job log and the API caller.
+
+        The server's own words when the operator chose the server (or is the
+        only possible caller), else the HTTP status and a fixed sentence.
+        """
+        if not self.ENDPOINT_FROM_REQUEST or may_show_upstream_text(
+                getattr(self, "api_endpoint", None)):
+            return error.message
+        detail = error.safe_message or (
+            f"HTTP {error.status_code}" if error.status_code else "request failed")
+        cause = known_cause(f"{error.message} {error.body}")
+        if cause:
+            detail += f", {cause}"
+        if detail != error.message:
+            if not error.detail_logged:
+                error.detail_logged = True
+                self._logger.warning("[%s] full error from %s: %s", self.display_name,
+                                     getattr(self, "api_endpoint", None), error.message)
+            detail += " (full message in the application log)"
+        return detail
+
     def _log_failure(self, error: ProviderError, request: LLMRequest, policy: RetryPolicy) -> None:
         status = f"HTTP {error.status_code}" if error.status_code else "error"
         hint = self._status_hint(error.status_code)
         self._log("llm_request_failed",
                   f"⚠️ [{self.display_name}] {status} for model '{request.model}' "
-                  f"(attempt {request.attempt + 1}/{policy.max_attempts}): {error.message}"
+                  f"(attempt {request.attempt + 1}/{policy.max_attempts}): {self._error_detail(error)}"
                   + (f" — {hint}" if hint else ""))
 
     def _status_hint(self, status_code: Optional[int]) -> str:

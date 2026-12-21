@@ -88,6 +88,9 @@ class ProviderError(Exception):
         body: Short excerpt of the response body, for logs.
         transport: ``True`` when no API answer was read (timeout, connection
             error, malformed body): never classified as a context overflow.
+        safe_message: Description without anything the server sent, used
+            instead of ``message`` when its text may not reach the caller
+            (see ``upstream_detail``). Empty: the HTTP status stands in.
     """
 
     def __init__(
@@ -102,6 +105,7 @@ class ProviderError(Exception):
         rate_limited: bool = False,
         body: str = "",
         transport: bool = False,
+        safe_message: str = "",
     ):
         super().__init__(message)
         self.message = message
@@ -113,3 +117,6 @@ class ProviderError(Exception):
         self.rate_limited = rate_limited or status_code == 429
         self.body = body
         self.transport = transport
+        self.safe_message = safe_message
+        #: Set once the full text of a withheld message is in the server log.
+        self.detail_logged = False

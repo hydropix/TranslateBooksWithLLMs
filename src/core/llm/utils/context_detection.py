@@ -8,6 +8,8 @@ LLM models through API queries and heuristics.
 import re
 from typing import Optional, Callable
 
+from ..upstream_detail import describe_exception
+
 
 class ContextDetector:
     """
@@ -125,7 +127,7 @@ class ContextDetector:
 
         except Exception as e:
             if log_callback:
-                log_callback("warning", f"Failed to query model context size: {e}. Using configured value.")
+                log_callback("warning", f"Failed to query model context size: {describe_exception(e)}. Using configured value.")
             return fallback_context
 
     async def _try_props_endpoint(

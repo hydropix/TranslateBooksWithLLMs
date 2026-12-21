@@ -57,6 +57,7 @@ def _error_in_ok_answer(body_error: Dict[str, Any]) -> ProviderError:
         status_code=status,
         error_code=str(error_code) if error_code is not None else None,
         retryable=True if status is None else None,
+        safe_message="provider error in an HTTP 200 answer",
     )
 
 
@@ -205,6 +206,7 @@ class OpenAIChatProvider(LLMProvider):
             raise ProviderError(
                 f"unexpected response format (no choices): {str(data)[:300]}",
                 retryable=False,
+                safe_message="unexpected response format (no choices)",
             )
         choice = choices[0] or {}
         # A present-but-null "content" must still give a string downstream.

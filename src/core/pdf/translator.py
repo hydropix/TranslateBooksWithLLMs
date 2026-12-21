@@ -18,13 +18,14 @@ from typing import Any, Callable, Dict, Optional
 from src.core.common.plain_text_checkpoint import (
     build_plain_checkpoint_hook,
     delete_plain_checkpoint,
-    resume_plain_segments,
+    resume_plain_document,
 )
 from src.core.common.plain_text_pipeline import translate_paragraphs_plain
 from src.core.job import JobConfig, JobContext
 from src.core.pdf.builder import build_pdf
 from src.core.pdf.content import PdfError
 from src.core.pdf.extractor import extract_pdf_paragraphs
+from src.core.progress import ProgressReporter
 
 
 async def translate_pdf_file(
@@ -152,9 +153,7 @@ async def _translate_pdf(
             f"{len(content.tables)} tables, {n_images} images"
         )
 
-    resume_segments, resume_translated = resume_plain_segments(
-        resume_state, paragraph_count, log_callback
-    )
+    resume = resume_plain_document(resume_state, paragraph_count, log_callback)
     checkpoint_hook = build_plain_checkpoint_hook(
         checkpoint_manager=checkpoint_manager,
         translation_id=translation_id,
@@ -182,9 +181,9 @@ async def _translate_pdf(
         check_interruption_callback=check_interruption_callback,
         prompt_options=prompt_options,
         parallel_workers=parallel_workers,
-        resume_segments=resume_segments,
-        resume_translated=resume_translated,
         checkpoint_hook=checkpoint_hook,
+        count_failures_as_fallback=True,
+        **resume,
     )
 
     if was_interrupted:
@@ -196,6 +195,8 @@ async def _translate_pdf(
             'output_path': None,
             'interrupted': True,
         }
+
+    stats.report_document_end(ProgressReporter(stats_callback))
 
     build_pdf(
         translated,
@@ -209,9 +210,11 @@ async def _translate_pdf(
     if log_callback:
         log_callback("pdf_rebuilt", f"📄 PDF rebuilt ({os.path.getsize(output_filepath)} bytes)")
 
-    # The document is complete: drop the segment checkpoint so a later
-    # resume of the same job does not replay a stale state.
-    delete_plain_checkpoint(checkpoint_manager, translation_id, file_href, log_callback)
+    # Nothing left to translate: drop the segment checkpoint so a later
+    # resume does not replay a stale state. Otherwise it is what tells the
+    # next pass which segments to retry.
+    if not stats.unfinished_chunk_count():
+        delete_plain_checkpoint(checkpoint_manager, translation_id, file_href, log_callback)
 
     return {
         'success': True,

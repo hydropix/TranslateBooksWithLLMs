@@ -153,12 +153,5 @@ def test_provider_failing_every_request_fails_the_job_and_resume_completes_it(
     resumed = asyncio.run(JobRunner(_job(fmt, source, tmp_path), translation_id=tid,
                                     checkpoint_manager=manager, sinks=_Sinks(),
                                     is_resume=True).run())
-    if fmt == 'docx':
-        # Pre-existing DOCX limitation, shared with partial jobs: a resume
-        # restores the finished document and does not retry the chunks that
-        # fell back to their source text. The job stays failed and resumable.
-        assert resumed.status is JobStatus.FAILED
-        assert manager.get_job(tid)['status'] == 'error'
-        return
     assert resumed.status is JobStatus.COMPLETED, (resumed.status, resumed.error)
     assert manager.get_job(tid)['status'] == 'completed'

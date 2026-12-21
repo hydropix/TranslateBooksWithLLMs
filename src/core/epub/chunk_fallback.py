@@ -39,6 +39,7 @@ from .xhtml_translation_state import (
     CHUNK_UNTRANSLATED,
 )
 from ..common.source_residue import detect_blocking_residue, residue_log_message
+from ..llm.exceptions import RateLimitError
 from ..translator import generate_translation_request
 
 # TokenAlignmentFallback is expensive to build; built on first Phase 2 use.
@@ -248,6 +249,9 @@ async def _phase2_token_alignment(chunk_text: str, local_tag_map: Dict[str, str]
                     "⚠️ Note: Proportional repositioning may cause minor layout imperfections")
             return realigned
         report_error(log_callback, "phase2_validation_failed", "✗ Phase 2 validation failed")
+    except RateLimitError:
+        # The job must pause; keeping the source text would lose the chunk.
+        raise
     except Exception as e:
         report_error(log_callback, "phase2_error", f"✗ Phase 2 error: {str(e)}")
     return None

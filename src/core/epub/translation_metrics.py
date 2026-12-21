@@ -10,6 +10,8 @@ from typing import Any, Dict, Optional
 
 from src.core.progress import ProgressReporter
 
+from .xhtml_translation_state import CHUNK_UNTRANSLATED, UNFINISHED_CHUNK_STATUSES
+
 
 # Cross-file counters of an EPUB run that survive a resume, in the order and
 # under the keys of the checkpoint's stored `epub_accumulated_stats` dict
@@ -359,9 +361,12 @@ class TranslationMetrics:
 
         processed_chunks (not the success count) is the done count, so the
         bar does not fluctuate during retries. A document in its refinement
-        phase reports its translation as complete.
+        phase reports its translation as complete. A chunk retried on a
+        resume is processed twice, so the count is capped at the total.
         """
         done = self.total_chunks if self.refinement_phase else self.processed_chunks
+        if self.total_chunks:
+            done = min(done, self.total_chunks)
         return done, self.failed_chunks, self.total_chunks
 
     def progress_fields(self) -> Dict[str, Any]:
@@ -373,6 +378,29 @@ class TranslationMetrics:
         done, failed, total = self.progress_counts()
         progress.set_counts(done, failed=failed, total=total)
         return progress.emit(self.progress_fields())
+
+    def unfinished_chunk_count(self) -> int:
+        """Chunks of this document that still have no translation."""
+        return sum(1 for status in self.chunk_outcomes.values()
+                   if status in UNFINISHED_CHUNK_STATUSES)
+
+    def report_document_end(self, progress: ProgressReporter) -> None:
+        """Final emit of a single-document run (DOCX, FB2, PDF).
+
+        ``fallback_used`` counts events over every pass, so a chunk repaired by
+        a resume still shows in it. The verdict needs what is owed now. A run
+        that never fell back has nothing to add to its last emit.
+        """
+        if not self.fallback_used:
+            return
+        done, failed, total = self.progress_counts()
+        progress.set_counts(done, failed=failed, total=total)
+        progress.emit({
+            **self.progress_fields(),
+            'unfinished_chunks': self.unfinished_chunk_count(),
+            'untranslated_chunks': sum(1 for status in self.chunk_outcomes.values()
+                                       if status == CHUNK_UNTRANSLATED),
+        })
 
     def to_dict(self) -> Dict:
         """Convert metrics to dictionary for serialization.

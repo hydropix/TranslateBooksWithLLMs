@@ -1027,6 +1027,10 @@ def create_config_blueprint(server_session_id=None):
         if env_path.exists():
             with open(env_path, 'r', encoding='utf-8') as f:
                 existing_lines = f.readlines()
+            # A key appended after a last line with no newline would be glued
+            # to that line's value and corrupt both.
+            if existing_lines and not existing_lines[-1].endswith('\n'):
+                existing_lines[-1] += '\n'
         else:
             # Create file with header if it doesn't exist
             existing_lines = [

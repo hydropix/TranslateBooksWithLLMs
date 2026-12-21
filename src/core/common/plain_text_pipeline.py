@@ -630,13 +630,12 @@ async def translate_paragraphs_plain(
             ignored.
         checkpoint_every: how many segments between periodic hook calls.
         count_failures_as_fallback: record a segment that failed (and kept its
-            source text) in `fallback_used` instead of `failed_chunks`. The EPUB
-            adapter sets it: there the failure is also persisted as
-            CHUNK_UNTRANSLATED and is retryable, i.e. the same outcome as the
-            placeholder pipeline's Phase 3 fallback, and the job verdict must
-            be able to clear once the retry succeeds - which a `failed_chunks`
-            count restored across passes never does. DOCX keeps the historical
-            counter.
+            source text) in `fallback_used` instead of `failed_chunks`. Every
+            caller that checkpoints sets it: there the failure is also
+            persisted as CHUNK_UNTRANSLATED and is retryable, i.e. the same
+            outcome as the placeholder pipeline's Phase 3 fallback, and the job
+            verdict must be able to clear once the retry succeeds - which a
+            `failed_chunks` count restored across passes never does.
         keep_emphasis: the paragraphs carry literal <i>/<em> markers (EPUB
             Plain Text Mode with plain_text_keep_emphasis, issue #352). The
             markers are let through the post-processing; every other tag the
@@ -1161,6 +1160,9 @@ async def translate_paragraphs_plain(
         _fill_remaining_with_source()
         safe_parts = [p if p is not None else "" for p in translated_parts]
         return _reassemble(segments, safe_parts, source), stats, True
+
+    # The whole document's picture, segments of earlier passes included.
+    stats.chunk_outcomes = dict(enumerate(statuses))
 
     # Any None left (shouldn't happen) falls back to empty string.
     safe_parts = [p if p is not None else "" for p in translated_parts]

@@ -114,6 +114,34 @@ def resume_plain_segments(
     return list(resume_state.chunks or []), list(resume_state.translated_chunks or [])
 
 
+def resume_plain_document(
+    resume_state: Optional[Any],
+    paragraph_count: int,
+    log_callback: Optional[Callable] = None,
+) -> Dict[str, Any]:
+    """The resume arguments of ``translate_paragraphs_plain`` for a DOCX or PDF.
+
+    Segments, translated prefix, statuses (which segments still hold their
+    source text) and counters; all None when the state is not usable.
+    """
+    segments, translated = resume_plain_segments(resume_state, paragraph_count, log_callback)
+    if segments is None:
+        return dict.fromkeys(('resume_segments', 'resume_translated',
+                              'resume_statuses', 'resume_stats'))
+    stats = dict(resume_state.stats or {})
+    # States written before these formats retried anything counted a failed
+    # segment as final. It is retried now, so it must be able to clear.
+    stats['fallback_used'] = (int(stats.get('fallback_used') or 0)
+                              + int(stats.get('failed_chunks') or 0))
+    stats['failed_chunks'] = 0
+    return {
+        'resume_segments': segments,
+        'resume_translated': translated,
+        'resume_statuses': resume_state.chunk_statuses,
+        'resume_stats': stats,
+    }
+
+
 def build_plain_checkpoint_hook(
     *,
     checkpoint_manager: Optional[Any],
@@ -188,7 +216,10 @@ def build_plain_checkpoint_hook(
             original_chunks=None,
             chunk_statuses=list(chunk_statuses) if chunk_statuses is not None else None,
         )
-        checkpoint_manager.save_xhtml_partial_state(translation_id, file_href, state)
+        if checkpoint_manager.save_xhtml_partial_state(
+                translation_id, file_href, state) is False:
+            # The pipeline logs it and carries on without this save.
+            raise OSError("the resume file could not be written, check the free disk space")
 
     return _save_state
 

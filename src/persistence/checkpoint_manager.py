@@ -3,6 +3,7 @@ Checkpoint manager for translation job persistence and resume functionality.
 """
 
 import os
+import json
 import logging
 import re
 import shutil
@@ -10,6 +11,7 @@ import time
 from typing import TYPE_CHECKING, Optional, Dict, List, Any, Tuple
 from pathlib import Path
 from .database import Database
+from src.utils.atomic_file import atomic_write_bytes
 from src.utils.security import (
     SecurityError, is_valid_job_id, is_within_directory, resolve_within,
 )
@@ -415,37 +417,19 @@ class CheckpointManager:
         """
         Clean up old jobs and their associated files.
 
-        This removes jobs older than max_age_days and cleans up their
+        This removes jobs untouched for max_age_days and cleans up their
         upload directories to prevent database and disk bloat.
 
         Args:
-            max_age_days: Maximum age in days for jobs to keep (default 30)
+            max_age_days: Days without activity before a job goes (default 30)
 
         Returns:
             Tuple of (jobs_deleted, files_cleaned)
         """
-        # Get list of old job IDs before deletion (for file cleanup)
-        old_jobs = []
-        try:
-            from datetime import datetime, timedelta
-            cutoff = datetime.now() - timedelta(days=max_age_days)
-
-            # Get jobs that will be deleted
-            all_jobs = self.db.get_resumable_jobs(max_age_days=9999)  # Get all
-            for job in all_jobs:
-                created_str = job.get('created_at', '')
-                if created_str:
-                    try:
-                        created = datetime.fromisoformat(created_str.replace('Z', '+00:00'))
-                        if created.replace(tzinfo=None) < cutoff:
-                            old_jobs.append(job['translation_id'])
-                    except (ValueError, TypeError):
-                        pass
-        except Exception as e:
-            _logger.warning(f"Warning: Error getting old job list: {e}")
-
-        # Delete from database
+        # One list decides both what leaves the database and whose files go.
+        old_jobs = self.db.get_expired_job_ids(max_age_days)
         jobs_deleted = self.db.cleanup_old_jobs(max_age_days)
+        old_jobs = [job_id for job_id in old_jobs if self.db.get_job(job_id) is None]
 
         # Clean up upload directories for deleted jobs
         files_cleaned = 0
@@ -488,7 +472,6 @@ class CheckpointManager:
         # Get all job IDs and preserved file paths from database
         try:
             import sqlite3
-            import json
             conn = sqlite3.connect(self.db.db_path)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
@@ -714,16 +697,16 @@ class CheckpointManager:
         except SecurityError as e:
             _logger.error(f"Refusing to save EPUB file: {e}")
             return False
-        job_dir.mkdir(parents=True, exist_ok=True)
-
         try:
+            job_dir.mkdir(parents=True, exist_ok=True)
             # Preserve directory structure, but never outside the job directory:
             # file_href comes from the EPUB manifest and is attacker-controlled
             file_path = resolve_within(job_dir, file_href)
             file_path.parent.mkdir(parents=True, exist_ok=True)
 
-            with open(file_path, 'wb') as f:
-                f.write(file_content)
+            # The temporary file stays out of translated_files: a leftover
+            # there would be restored into the book.
+            atomic_write_bytes(file_path, file_content, tmp_dir=job_dir.parent)
             return True
         except SecurityError:
             _logger.error(f"Refusing unsafe EPUB file href: {file_href}")
@@ -823,23 +806,23 @@ class CheckpointManager:
             True if saved successfully
         """
         from datetime import datetime
-        import json
 
         try:
             state_file = self._xhtml_state_path(translation_id, file_href)
         except SecurityError as e:
             _logger.error(f"Refusing to save partial state: {e}")
             return False
-        state_file.parent.mkdir(parents=True, exist_ok=True)
 
         # Update timestamp
         from datetime import timezone
         state.updated_at = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
 
         try:
-            # Serialize and save
-            with open(state_file, 'w', encoding='utf-8') as f:
-                json.dump(state.to_dict(), f, ensure_ascii=False, indent=2)
+            state_file.parent.mkdir(parents=True, exist_ok=True)
+            # This file is the only record of the chunks already translated,
+            # and it is rewritten every few chunks: never in place.
+            payload = json.dumps(state.to_dict(), ensure_ascii=False, indent=2)
+            atomic_write_bytes(state_file, payload.encode('utf-8'))
 
             _logger.debug(f"Partial state saved: {state_file} (chunk {state.current_chunk_index}/{len(state.chunks)})")
 
@@ -875,7 +858,6 @@ class CheckpointManager:
         Returns:
             XHTMLTranslationState instance or None if not found
         """
-        import json
         from src.core.epub.xhtml_translation_state import XHTMLTranslationState
 
         try:
@@ -944,7 +926,6 @@ class CheckpointManager:
         Returns:
             List of file_href strings that have partial states
         """
-        import json
 
         try:
             states_dir = self.job_dir(translation_id) / "xhtml_states"

@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .converter import DocxHtmlConverter
 from ..epub.chunk_settings import ChunkLoopSettings
 from ..epub.container import TranslationContainer
+from ..progress import ProgressReporter
 
 
 @dataclass
@@ -29,6 +30,7 @@ class _DocxChunkPlan:
     start_chunk_index: int
     stats: Any
     context: Dict[str, Any]
+    chunk_statuses: Optional[List[str]] = None
 
 
 class DocxTranslationAdapter:
@@ -321,9 +323,10 @@ class DocxTranslationAdapter:
             translation_id=translation_id,
             file_href=file_href,
             file_path=source_path,
-            # A single document: the global counters are its own.
+            # A single document: its restored stats already count the chunks
+            # of earlier passes, so nothing is added to them.
             global_total_chunks=len(plan.chunks),
-            global_completed_chunks=len(plan.translated_chunks) if plan.translated_chunks else 0,
+            global_completed_chunks=0,
         )
         return await self._translate_plan(plan, source_path, settings, log_callback)
 
@@ -364,8 +367,11 @@ class DocxTranslationAdapter:
         tag_preserver = self.tag_preserver
         tag_preserver.placeholder_format.prefix = placeholder_format[0]
         tag_preserver.placeholder_format.suffix = placeholder_format[1]
+        # Equations, page setup and image sizes are not in the state: they are
+        # read again from the source document.
+        _, metadata = self.converter.to_html(source_path)
         context = {
-            'metadata': resume_state.doc_metadata,
+            'metadata': metadata,
             'preserver': tag_preserver,
             'source_path': source_path
         }
@@ -377,6 +383,7 @@ class DocxTranslationAdapter:
             start_chunk_index=resume_state.current_chunk_index,
             stats=stats,
             context=context,
+            chunk_statuses=resume_state.chunk_statuses,
         )
 
     def _fresh_plan(self, source_path: str, max_tokens_per_chunk: int,
@@ -415,6 +422,7 @@ class DocxTranslationAdapter:
             global_tag_map=plan.global_tag_map,
             start_chunk_index=plan.start_chunk_index,
             translated_chunks=plan.translated_chunks,
+            chunk_statuses=plan.chunk_statuses,
             stats=plan.stats,
         )
         if was_interrupted:
@@ -423,6 +431,7 @@ class DocxTranslationAdapter:
             # Empty bytes signal an incomplete translation.
             return b'', stats
 
+        stats.report_document_end(ProgressReporter(settings.stats_callback))
         if log_callback:
             log_callback("reconstruct_start", "Reconstructing DOCX content")
         reconstructed_html = self.reconstruct_content(translated_chunks, plan.global_tag_map,
@@ -461,7 +470,8 @@ class DocxTranslationAdapter:
         a rate limit or an interruption leaves a resumable checkpoint behind,
         and `resume_state` restarts at the first unattempted segment. Unlike
         EPUB there is no post-save seam to clean up after us, so the state is
-        deleted here once the document has been rebuilt.
+        deleted here once the document has been rebuilt with every segment
+        translated.
         """
         import os
         import tempfile
@@ -471,7 +481,7 @@ class DocxTranslationAdapter:
         from src.core.common.plain_text_checkpoint import (
             build_plain_checkpoint_hook,
             delete_plain_checkpoint,
-            resume_plain_segments,
+            resume_plain_document,
         )
         from ..epub.translation_metrics import TranslationMetrics
 
@@ -492,9 +502,7 @@ class DocxTranslationAdapter:
             return b'', TranslationMetrics()
 
         paragraph_count = len(content.paragraphs_text)
-        resume_segments, resume_translated = resume_plain_segments(
-            resume_state, paragraph_count, log_callback
-        )
+        resume = resume_plain_document(resume_state, paragraph_count, log_callback)
         checkpoint_hook = build_plain_checkpoint_hook(
             checkpoint_manager=checkpoint_manager,
             translation_id=translation_id,
@@ -522,15 +530,17 @@ class DocxTranslationAdapter:
             check_interruption_callback=check_interruption_callback,
             prompt_options=prompt_options,
             parallel_workers=parallel_workers,
-            resume_segments=resume_segments,
-            resume_translated=resume_translated,
             checkpoint_hook=checkpoint_hook,
+            count_failures_as_fallback=True,
+            **resume,
         )
 
         if was_interrupted:
             if log_callback:
                 log_callback("docx_plain_text_interrupted", "DOCX plain-text translation interrupted")
             return b'', stats
+
+        stats.report_document_end(ProgressReporter(stats_callback))
 
         with tempfile.NamedTemporaryFile(suffix='.docx', delete=False) as tmp:
             tmp_path = tmp.name
@@ -554,8 +564,10 @@ class DocxTranslationAdapter:
         if log_callback:
             log_callback("docx_plain_text_rebuilt", f"📄 Plain-text DOCX rebuilt ({len(docx_bytes)} bytes)")
 
-        # The document is complete: drop the segment checkpoint so a later
-        # resume of the same job does not replay a stale state.
-        delete_plain_checkpoint(checkpoint_manager, translation_id, file_href, log_callback)
+        # Nothing left to translate: drop the segment checkpoint so a later
+        # resume does not replay a stale state. Otherwise it is what tells the
+        # next pass which segments to retry.
+        if not stats.unfinished_chunk_count():
+            delete_plain_checkpoint(checkpoint_manager, translation_id, file_href, log_callback)
 
         return docx_bytes, stats

@@ -89,9 +89,10 @@ def _age_job(cm, translation_id, days):
     try:
         conn.execute(
             "UPDATE translation_jobs "
-            "SET created_at = datetime('now', ? || ' days') "
+            "SET created_at = datetime('now', ? || ' days'), "
+            "updated_at = datetime('now', ? || ' days') "
             "WHERE translation_id = ?",
-            (f'-{days}', translation_id)
+            (f'-{days}', f'-{days}', translation_id)
         )
         conn.commit()
     finally:

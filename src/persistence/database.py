@@ -613,7 +613,8 @@ class Database:
         Get all jobs that can be resumed (status = paused or interrupted).
 
         Args:
-            max_age_days: Maximum age in days for resumable jobs (default 30)
+            max_age_days: Days without activity before a job stops being
+                offered (default 30)
 
         Returns:
             List of job dictionaries
@@ -623,11 +624,11 @@ class Database:
                 conn = self._get_connection()
                 cursor = conn.cursor()
 
-                # Only return jobs created within max_age_days
+                # Only jobs that were active within max_age_days
                 cursor.execute("""
                     SELECT * FROM translation_jobs
                     WHERE status IN ('paused', 'interrupted', 'error', 'partial')
-                    AND created_at > datetime('now', ? || ' days')
+                    AND COALESCE(updated_at, created_at) > datetime('now', ? || ' days')
                     ORDER BY updated_at DESC
                 """, (f'-{max_age_days}',))
 
@@ -699,15 +700,34 @@ class Database:
                 _logger.error(f"Error getting job history: {e}")
                 return []
 
+    @staticmethod
+    def _expired_job_ids(cursor, max_age_days: int) -> List[str]:
+        cursor.execute("""
+            SELECT translation_id FROM translation_jobs
+            WHERE status IN ('paused', 'interrupted', 'error', 'partial', 'completed')
+            AND COALESCE(updated_at, created_at) <= datetime('now', ? || ' days')
+        """, (f'-{max_age_days}',))
+        return [row['translation_id'] for row in cursor.fetchall()]
+
+    def get_expired_job_ids(self, max_age_days: int = 30) -> List[str]:
+        """The jobs cleanup_old_jobs would delete now."""
+        with self._lock:
+            try:
+                return self._expired_job_ids(self._get_connection().cursor(), max_age_days)
+            except Exception as e:
+                _logger.error(f"Error listing expired jobs: {e}")
+                return []
+
     def cleanup_old_jobs(self, max_age_days: int = 30) -> int:
         """
         Delete old jobs that are no longer relevant.
 
-        Removes jobs older than max_age_days that are in resumable states
-        (paused, interrupted, error) to prevent database bloat.
+        Removes finished and resumable jobs untouched for max_age_days, to
+        prevent database bloat. The age counts from the last activity, not
+        from the creation: a long book worked on yesterday is not old.
 
         Args:
-            max_age_days: Maximum age in days for jobs to keep (default 30)
+            max_age_days: Days without activity before a job goes (default 30)
 
         Returns:
             Number of jobs deleted
@@ -717,15 +737,7 @@ class Database:
                 conn = self._get_connection()
                 cursor = conn.cursor()
 
-                # Get IDs of jobs to delete (for logging and file cleanup)
-                cursor.execute("""
-                    SELECT translation_id FROM translation_jobs
-                    WHERE status IN ('paused', 'interrupted', 'error', 'partial', 'completed')
-                    AND created_at <= datetime('now', ? || ' days')
-                """, (f'-{max_age_days}',))
-
-                job_ids = [row['translation_id'] for row in cursor.fetchall()]
-
+                job_ids = self._expired_job_ids(cursor, max_age_days)
                 if not job_ids:
                     return 0
 
@@ -740,11 +752,10 @@ class Database:
                 )
 
                 # Delete old jobs (chunks already deleted explicitly above)
-                cursor.execute("""
-                    DELETE FROM translation_jobs
-                    WHERE status IN ('paused', 'interrupted', 'error', 'partial', 'completed')
-                    AND created_at <= datetime('now', ? || ' days')
-                """, (f'-{max_age_days}',))
+                cursor.execute(
+                    f"DELETE FROM translation_jobs WHERE translation_id IN ({placeholders})",
+                    job_ids
+                )
 
                 deleted_count = cursor.rowcount
                 conn.commit()

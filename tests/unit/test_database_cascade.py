@@ -58,7 +58,8 @@ def test_cleanup_old_jobs_removes_chunks(db):
     conn.execute(
         """
         UPDATE translation_jobs
-        SET status = 'paused', created_at = datetime('now', '-60 days')
+        SET status = 'paused', created_at = datetime('now', '-60 days'),
+            updated_at = datetime('now', '-60 days')
         WHERE translation_id = ?
         """,
         ("old",),

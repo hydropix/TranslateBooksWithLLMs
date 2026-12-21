@@ -172,17 +172,18 @@ class _ChunkPass:
         self.original_chunks = original_chunks
         self.progress = progress
 
-    def save_state(self) -> None:
+    def save_state(self) -> bool:
         """Persist the resume state for this file from the slots and statuses.
 
         Both persisted progress fields come from the two authoritative views,
         so they can never disagree: `current_chunk_index` is the first
         never-attempted chunk and `translated_chunks` is the text delivered
-        below it.
+        below it. Returns False, after saying so in the log, when the state
+        could not be written.
         """
         settings = self.settings
         if not settings.can_checkpoint:
-            return
+            return True
         from .xhtml_translation_state import XHTMLTranslationState
 
         stats, chunks = self.stats, self.chunks
@@ -220,8 +221,14 @@ class _ChunkPass:
             updated_at=_utc_now_iso(),
             global_stats=global_stats_dict,
         )
-        settings.checkpoint_manager.save_xhtml_partial_state(
+        saved = settings.checkpoint_manager.save_xhtml_partial_state(
             settings.translation_id, settings.file_href, state)
+        if saved is False:
+            settings.log("xhtml_checkpoint_failed",
+                f"⚠️ Could not save the progress of {settings.file_href}: a resume "
+                f"would restart from the previous save. Check the free disk space.")
+            return False
+        return True
 
     async def translate_one(self, i: int) -> str:
         chunk = self.chunks[i]
@@ -277,9 +284,9 @@ class _ChunkPass:
         # still persist the statuses it produced, otherwise the file loop reads
         # back a state that still calls the chunk unfinished.
         if (i + 1) % CHECKPOINT_FREQUENCY == 0 or i == last_scheduled:
-            self.save_state()
-            settings.log("xhtml_checkpoint_saved",
-                f"💾 Checkpoint saved: chunk {i + 1}/{len(self.chunks)}")
+            if self.save_state():
+                settings.log("xhtml_checkpoint_saved",
+                    f"💾 Checkpoint saved: chunk {i + 1}/{len(self.chunks)}")
 
         # Report progress after completing each chunk
         stats.report_progress(self.progress)
@@ -403,6 +410,9 @@ async def translate_chunks(
     # this never double-writes a completed pass.
     if interrupted or delivered < len(pending):
         chunk_pass.save_state()
+
+    # The whole document's picture, chunks of earlier passes included.
+    stats.chunk_outcomes = dict(enumerate(slots.statuses))
 
     if interrupted:
         settings.log("xhtml_translation_interrupted",

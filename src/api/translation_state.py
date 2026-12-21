@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 from typing import Callable, Dict, Any, Optional, TYPE_CHECKING
 from src.persistence.checkpoint_manager import CheckpointManager
+from src.persistence.database import owner_still_running
 
 if TYPE_CHECKING:
     from src.core.glossary import GlossaryStore
@@ -110,6 +111,15 @@ class TranslationStateManager:
     def is_worker_active(self, translation_id: str) -> bool:
         with self._workers_lock:
             return translation_id in self._active_workers
+
+    def is_job_active(self, translation_id: str) -> bool:
+        """True while a worker of this server, or a live CLI run, owns the job."""
+        if self.is_worker_active(translation_id):
+            return True
+        job = self.checkpoint_manager.get_job(translation_id)
+        if not isinstance(job, dict) or job.get('status') != 'running':
+            return False
+        return owner_still_running(job.get('owner_pid'), job.get('owner_heartbeat'))
     
     def _is_finished(self, data: Dict[str, Any]) -> bool:
         status = data.get('status')

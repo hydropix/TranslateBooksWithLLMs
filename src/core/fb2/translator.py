@@ -16,6 +16,7 @@ import os
 from typing import Any, Callable, Dict, Optional
 
 from ..job import JobConfig, JobContext
+from ..progress import ProgressReporter
 from .document import (
     Fb2Error, apply_translations, build_translation_html,
     parse_fb2, serialize_fb2, set_document_language, split_translated_html,
@@ -169,7 +170,8 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
             file_href=file_href,
             file_path=job.input_path,
             global_total_chunks=len(chunks),
-            global_completed_chunks=len(translated_chunks),
+            # The restored stats already count the chunks of earlier passes.
+            global_completed_chunks=0,
         )
         translated_chunks, stats, interrupted = await translate_chunks(
             chunks, settings, placeholder_format,
@@ -184,6 +186,7 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
             return {'success': False, 'stats': stats.to_dict(), 'output_path': None,
                     'interrupted': True}
 
+        stats.report_document_end(ProgressReporter(ctx.stats_callback))
         restored = preserver.restore_tags(''.join(translated_chunks), global_tag_map)
         failed = apply_translations(document, split_translated_html(restored),
                                     bilingual=bilingual)

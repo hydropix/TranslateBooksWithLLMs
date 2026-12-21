@@ -389,6 +389,14 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
     @bp.route('/api/checkpoint/<translation_id>', methods=['DELETE'])
     def delete_checkpoint_endpoint(translation_id):
         """Delete a checkpoint (manual cleanup by user)"""
+        # Deleting the row under a live worker would leave a translation nobody
+        # can see or stop any more, still calling (and paying) the LLM.
+        if state_manager.is_job_active(translation_id):
+            return jsonify({
+                "error": "This translation is still running",
+                "message": "Interrupt the translation and wait for it to stop before deleting it."
+            }), 409
+
         success = state_manager.delete_checkpoint(translation_id)
 
         if success:

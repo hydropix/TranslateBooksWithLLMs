@@ -80,6 +80,23 @@ if _config.DEBUG_MODE:
     logger.setLevel(logging.DEBUG)
 
 
+# --- Model-listing probes against a request-chosen endpoint -----------------
+# /api/models may fetch an address the client picked (LM Studio, Ollama on the
+# LAN), and the endpoint allowlist deliberately admits private hosts. These
+# helpers keep that probe from becoming a read primitive: the upstream body is
+# logged, never echoed back, and only well-formed model names are returned.
+_MODEL_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,199}$')
+
+
+def _strip_query_and_fragment(url):
+    """Drop ``?query`` and ``#fragment`` so a fixed path suffix stays a suffix."""
+    return url.split('#', 1)[0].split('?', 1)[0]
+
+
+def _is_model_name(value):
+    return isinstance(value, str) and bool(_MODEL_NAME_RE.match(value))
+
+
 # --- UI preferences shared across devices ------------------------------------
 # A small JSON document holding the browser-side preferences the user wants to
 # follow them from one device to the next. It lives under `data/` because that
@@ -674,7 +691,8 @@ def create_config_blueprint(server_session_id=None):
         api_key = _first_key(api_key)
 
         if api_endpoint:
-            base_url = api_endpoint.replace('/chat/completions', '').rstrip('/')
+            base_url = _strip_query_and_fragment(api_endpoint.strip())
+            base_url = base_url.replace('/chat/completions', '').rstrip('/')
         else:
             base_url = 'https://api.openai.com/v1'
 
@@ -732,9 +750,12 @@ def create_config_blueprint(server_session_id=None):
 
                 fetch_error = "Endpoint returned no models (HTTP 200, empty data)"
             else:
+                # Status only: the body of a request-chosen host is never
+                # returned to the client. It goes to the server log instead.
                 fetch_error = f"HTTP {response.status_code} from {models_url}"
                 if response.text:
-                    fetch_error += f": {response.text[:200]}"
+                    logger.warning("Models fetch at %s returned HTTP %s: %s",
+                                   models_url, response.status_code, response.text[:200])
 
         except requests.exceptions.SSLError as e:
             fetch_error = f"SSL error ({e}). If this is a local server, use http:// instead of https://"
@@ -819,8 +840,15 @@ def create_config_blueprint(server_session_id=None):
 
             if response.status_code == 200:
                 data = response.json()
-                models_data = data.get('models', [])
-                model_names = [m.get('name') for m in models_data if m.get('name')]
+                models_data = data.get('models', []) if isinstance(data, dict) else []
+                if not isinstance(models_data, list):
+                    models_data = []
+                # Only well-formed model names: whatever answers at /api/tags
+                # must not be able to echo arbitrary content to the client.
+                model_names = [
+                    m.get('name') for m in models_data
+                    if isinstance(m, dict) and _is_model_name(m.get('name'))
+                ]
 
                 return jsonify({
                     "models": model_names,

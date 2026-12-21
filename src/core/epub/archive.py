@@ -6,6 +6,7 @@ translation pipeline.
 """
 
 import os
+import re
 import zipfile
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import unquote
@@ -154,9 +155,46 @@ def parse_xhtml(content: str) -> etree._Element:
     return etree.fromstring(content.encode('utf-8'), parser)
 
 
+_DECLARED_ENCODING = re.compile(
+    rb'(?:<\?xml[^>]*?\bencoding|<meta[^>]*?\bcharset)\s*=\s*["\']?\s*([A-Za-z0-9._:-]+)',
+    re.IGNORECASE)
+# Browsers read these labels as Windows-1252, and so do the files' authors.
+_LATIN_1_LABELS = frozenset({'iso-8859-1', 'iso8859-1', 'latin-1', 'latin1', 'us-ascii', 'ascii'})
+
+
+def decode_xhtml(data: bytes) -> str:
+    """Decode a book document: byte order mark, UTF-8, then its own declaration.
+
+    UTF-8 goes first because a file that decodes as UTF-8 is UTF-8, whatever a
+    stale header says, while a single-byte encoding decodes anything. Raises
+    UnicodeDecodeError when nothing fits: no guess, the file is reported.
+    """
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        text = data.decode('utf-16')
+    else:
+        declared = _DECLARED_ENCODING.search(data[:2048])
+        label = declared.group(1).decode('ascii').lower() if declared else ''
+        try:
+            if label.startswith('iso-2022'):  # made of ASCII bytes: valid UTF-8 too
+                text = data.decode(label)
+            else:
+                text = data.decode('utf-8-sig')
+        except UnicodeDecodeError as error:
+            if not label or label.replace('_', '-') in ('utf-8', 'utf8'):
+                raise
+            try:
+                text = data.decode('cp1252' if label in _LATIN_1_LABELS else label)
+            except LookupError:  # unknown encoding name
+                raise error
+            # The document is written back in UTF-8.
+            text = re.sub(rf'(charset\s*=\s*["\']?\s*){re.escape(label)}', r'\1utf-8', text,
+                          count=1, flags=re.IGNORECASE)
+    return text.replace('\r\n', '\n').replace('\r', '\n')
+
+
 async def read_text(file_path: str) -> str:
-    async with aiofiles.open(file_path, 'r', encoding='utf-8') as f:
-        return await f.read()
+    async with aiofiles.open(file_path, 'rb') as f:
+        return decode_xhtml(await f.read())
 
 
 def serialize_xhtml(doc_root: etree._Element) -> bytes:

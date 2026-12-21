@@ -7,8 +7,11 @@ baseline). Everything reads the per-file partial states, which are the
 payload; the stored maps are only their index.
 """
 
+import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from .archive import resolve_content_path
+from .book_checkpoint import is_stored
 from .book_state import RUN_RATE_COUNTERS, BookRunState
 from .run_context import EpubRun
 from .xhtml_translation_state import (
@@ -64,6 +67,7 @@ def begin_pass(run: EpubRun, book: BookRunState) -> None:
 
     if resume_from_index > 0:
         _grant_retry_tickets(run, book, job_progress)
+        _grant_missing_file_tickets(run, book, resume_from_index)
 
     book.completed_chunks = _completed_chunks_before(book, resume_from_index)
     book.run_is_repair = bool(book.retry_tickets)
@@ -176,18 +180,49 @@ def _grant_retry_tickets(run: EpubRun, book: BookRunState,
         _grant_ticket(run, book, href, state, indices, ticket_degraded)
 
 
+def _grant_missing_file_tickets(run: EpubRun, book: BookRunState,
+                                resume_from_index: int) -> None:
+    """Re-enter the files below the resume pointer that were never stored.
+
+    Their translation failed, or could not be written to the checkpoint, and
+    the pointer moved past them with the next file. The checkpoint storage is
+    the only witness needed, so jobs of earlier versions are repaired too. The
+    copy on disk is the source: with no partial state the file is translated
+    from scratch, with one it continues (without any request when only the
+    storage had failed).
+    """
+    if not run.can_checkpoint:
+        return
+    for idx, href in enumerate(book.content_files[:resume_from_index]):
+        path = resolve_content_path(book.opf_dir, href)
+        if href in book.retry_tickets or not os.path.exists(path):
+            continue
+        if is_stored(run.checkpoint_manager, run.translation_id, path,
+                     book.temp_dir, book.opf_dir):
+            continue
+        state = load_partial_state(run.checkpoint_manager, run.translation_id, href)
+        book.retry_tickets[href] = (chunk_projections(state)[0] if state is not None
+                                    else list(range(book.chunks_in_file(idx))))
+        run.log("epub_retry_missing_file",
+                f"🔁 {href} has no saved translation: translating it now")
+
+
 def _grant_ticket(run: EpubRun, book: BookRunState, href: str, state,
                   indices: List[int], ticket_degraded: List[int]) -> None:
     ticket = (sorted(set(indices) | set(ticket_degraded))
               if run.retry_token_aligned else list(indices))
-    if ticket:
+    if ticket or (state is not None and href in book.unfinished_units):
+        # Listed with nothing left to translate: the repaired chunks are in
+        # the state, but not in the stored file yet. No request is needed.
         book.retry_tickets[href] = ticket
         if run.retry_token_aligned and ticket_degraded:
             run.log("epub_retry_token_aligned_requested",
                     f"🔁 Retrying {len(ticket_degraded)} "
                     f"approximately-tagged chunk(s) of {href} on "
                     f"explicit request: {ticket_degraded}")
-    elif state is None:
+    elif state is None and is_stored(
+            run.checkpoint_manager, run.translation_id,
+            resolve_content_path(book.opf_dir, href), book.temp_dir, book.opf_dir):
         run.log("epub_retry_state_missing",
                 f"WARNING: {href} is listed as unfinished but has no "
                 f"usable partial state - skipped (re-entering it "

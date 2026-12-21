@@ -41,6 +41,12 @@ async def restore_checkpoint_files(
         work_dir=Path(temp_dir)
     )
 
+    if not restore_success and (checkpoint_manager.job_dir(translation_id) / "translated_files").exists():
+        # Going on would write these chapters in the source language and
+        # report the book as done. The job stops and stays resumable.
+        raise RuntimeError("The chapters already translated could not be read back "
+                           "from the checkpoint")
+
     if not restore_success:
         if log_callback:
             log_callback("epub_restore_warning",
@@ -94,6 +100,14 @@ def _restored_file_path(temp_dir: str, opf_dir: str, rel_path_str: str,
     return file_path_abs
 
 
+def is_stored(checkpoint_manager, translation_id: str, file_path: str,
+              temp_dir: str, opf_dir: str) -> bool:
+    """True when the checkpoint holds a translation of this file."""
+    # Relative to the book root; to the OPF directory in old checkpoints.
+    names = {os.path.relpath(file_path, base).replace('\\', '/') for base in (temp_dir, opf_dir)}
+    return any(checkpoint_manager.has_epub_file(translation_id, name) for name in names)
+
+
 async def save_file_checkpoint(
     checkpoint_manager,
     translation_id: str,
@@ -111,8 +125,8 @@ async def save_file_checkpoint(
     file_unfinished: Optional[List[int]] = None,
     degraded_units: Optional[Dict[str, List[int]]] = None,
     file_degraded: Optional[List[int]] = None
-) -> None:
-    """Save checkpoint for a translated file.
+) -> bool:
+    """Save checkpoint for a translated file; False when it was not stored.
 
     Args:
         file_idx: The LAST COMPLETED file index (monotonic, see the book loop).
@@ -147,7 +161,7 @@ async def save_file_checkpoint(
             if log_callback:
                 log_callback("epub_checkpoint_save_error",
                              f"⚠️ Warning: Could not save file to checkpoint storage: {content_href}")
-            return
+            return False
 
         # Delete partial state AFTER successful file save (atomicity guarantee),
         # and ONLY when the file has nothing left to translate. A file with
@@ -189,10 +203,12 @@ async def save_file_checkpoint(
         if log_callback:
             log_callback("epub_checkpoint_file_saved",
                          f"💾 Checkpoint saved: {file_rel_path} ({len(file_content)} bytes)")
+        return True
     except Exception as e:
         if log_callback:
             log_callback("epub_checkpoint_save_error",
                          f"⚠️ Warning: Could not save checkpoint: {content_href}: {e}")
+        return False
 
 
 def _settle_partial_state(checkpoint_manager, translation_id: str, content_href: str,

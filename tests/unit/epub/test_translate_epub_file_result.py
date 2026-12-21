@@ -74,14 +74,14 @@ async def test_unexpected_error_fails(tmp_path, input_epub, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_failed_file_is_partial(tmp_path, input_epub, monkeypatch):
+async def test_book_whose_only_file_failed_is_failed(tmp_path, input_epub, monkeypatch):
     async def failing_file(*args, **kwargs):
         return FileResult(None, False, None, None)
 
     monkeypatch.setattr(book_loop, "translate_xhtml_file", failing_file)
     result, _ = await _run(input_epub, tmp_path, monkeypatch)
     assert not result.ok
-    assert result.status is JobStatus.PARTIAL
+    assert result.status is JobStatus.FAILED
 
 
 @pytest.mark.asyncio

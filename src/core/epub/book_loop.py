@@ -195,10 +195,10 @@ async def process_content_files(run: EpubRun, book: BookRunState) -> BookRunStat
                     f"Translation interrupted at file {file_idx + 1}/{book.total_files}")
             break
 
-        # Skip if already processed (resume), unless the file still holds
-        # unfinished chunks and has a partial state to re-enter it with.
+        # Skip if already processed (resume), unless the file was granted a
+        # ticket: it still holds unfinished chunks, or was never stored.
         retry_indices = book.retry_tickets.get(content_href)
-        if file_idx < resume_from_index and not retry_indices:
+        if file_idx < resume_from_index and retry_indices is None:
             # A restored file already seeded completed_files; counting it again
             # here reported twice the book's file count after a resume.
             if resolve_content_path(book.opf_dir, content_href) not in book.parsed_docs:
@@ -272,27 +272,36 @@ async def _process_file(run: EpubRun, book: BookRunState, file_idx: int,
     # which deletes that state when the file comes back clean.
     state_after = load_partial_state(run.checkpoint_manager, run.translation_id, content_href)
     file_unfinished, file_untranslated, file_degraded = chunk_projections(state_after)
+    failed = not result.success and not run.interrupted()
+    if failed and state_after is None:
+        # The file never got as far as a state: all of it is still owed.
+        file_unfinished = file_untranslated = list(range(chunks_in_this_file))
     book.record_file_units(content_href, file_unfinished, file_untranslated, file_degraded)
 
-    if result.stats:
+    if result.stats or failed:
         book.emit()
 
     _record_outcome(run, book, file_idx, content_href, file_path, result, already_translated)
 
     if run.can_checkpoint and result.success and result.doc_root is not None:
         book.last_completed_file_idx = max(book.last_completed_file_idx, file_idx)
-        await save_file_checkpoint(
+        saved = await save_file_checkpoint(
             run.checkpoint_manager, run.translation_id, book.last_completed_file_idx,
             content_href, result.doc_root, file_path, book.temp_dir, run.log_callback,
             total_chunks=book.total_chunks,
             completed_chunks=book.completed_chunks,
             failed_chunks=book.accumulated.failed_chunks,
             epub_accumulated_stats=book.accumulated.snapshot_accumulated(),
-            unfinished_units=book.unfinished_units,
+            unfinished_units={**book.unsaved_units, **book.unfinished_units},
             file_unfinished=file_unfinished,
             degraded_units=book.degraded_units,
             file_degraded=file_degraded
         )
+        if saved:
+            book.unsaved_units.pop(content_href, None)
+        elif retry_indices:
+            # An older version of this file is stored, without the repair.
+            book.unsaved_units[content_href] = retry_indices
 
 
 def _file_stats_hook(run: EpubRun, book: BookRunState) -> Callable[[Dict], None]:

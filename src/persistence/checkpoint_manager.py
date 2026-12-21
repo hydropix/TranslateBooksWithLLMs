@@ -3,6 +3,7 @@ Checkpoint manager for translation job persistence and resume functionality.
 """
 
 import os
+import hashlib
 import json
 import logging
 import re
@@ -53,6 +54,8 @@ class CheckpointManager:
         self.uploads_dir = Path("data/uploads")
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self.server_session_id = server_session_id
+        # (job, href) -> state file, so a save does not read the file it replaces.
+        self._state_files: Dict[Tuple[str, str], Path] = {}
 
     def job_dir(self, translation_id: str) -> Path:
         """
@@ -715,6 +718,14 @@ class CheckpointManager:
             _logger.error(f"Error saving EPUB file {file_href}: {e}")
             return False
 
+    def has_epub_file(self, translation_id: str, file_href: str) -> bool:
+        """True when save_epub_file stored a translation of this document."""
+        try:
+            stored = self.job_dir(translation_id) / "translated_files"
+            return resolve_within(stored, file_href).is_file()
+        except SecurityError:
+            return False
+
     def restore_epub_files(
         self,
         translation_id: str,
@@ -760,7 +771,8 @@ class CheckpointManager:
         """
         Compute the on-disk path of an XHTML partial-state file for `file_href`.
 
-        This is the single authority for that location. Issue #261 was caused
+        This is the single authority for that name (_state_file handles two
+        hrefs sharing it). Issue #261 was caused
         by save/load/delete each recomputing their own sanitised filename
         inline: the file loop deleted with a different key (the temp-dir-
         relative path) than the one the chunk loop saved under (the
@@ -778,12 +790,39 @@ class CheckpointManager:
         `mkdir(parents=True, exist_ok=True)` on the returned path's parent
         themselves.
         """
-        safe_filename = file_href.replace('/', '_').replace('\\', '_')
+        return (self.job_dir(translation_id) / "xhtml_states"
+                / f"{self._state_name(file_href)}.json")
+
+    @staticmethod
+    def _state_name(file_href: str) -> str:
         # A drive prefix ('C:') would make pathlib treat the name as a
         # drive-relative path and drop the state directory in front of it.
         # Hrefs without ':' keep their historical file name.
-        safe_filename = safe_filename.replace(':', '_')
-        return self.job_dir(translation_id) / "xhtml_states" / f"{safe_filename}.json"
+        return file_href.replace('/', '_').replace('\\', '_').replace(':', '_')
+
+    def _state_file(self, translation_id: str, file_href: str) -> Path:
+        """The state file of this document, for a load, a save or a delete.
+
+        Two hrefs may share the historical name ("a/b.xhtml", "a_b.xhtml").
+        The second one gets a name of its own instead of the other's state.
+        """
+        key = (translation_id, file_href)
+        if key not in self._state_files:
+            shared = self._xhtml_state_path(translation_id, file_href)
+            digest = hashlib.sha256(file_href.encode('utf-8')).hexdigest()[:12]
+            own = shared.with_name(f"{shared.stem}.{digest}.json")
+            use_own = own.exists() or self._belongs_to_another(shared, file_href)
+            self._state_files[key] = own if use_own else shared
+        return self._state_files[key]
+
+    @classmethod
+    def _belongs_to_another(cls, state_file: Path, file_href: str) -> bool:
+        try:
+            stored = json.loads(state_file.read_text(encoding='utf-8')).get('file_href')
+        except (OSError, ValueError, AttributeError):
+            return False  # missing or unreadable: nothing to protect
+        return (isinstance(stored, str) and stored != file_href
+                and cls._state_name(stored).lower() == cls._state_name(file_href).lower())
 
     def save_xhtml_partial_state(
         self,
@@ -808,7 +847,7 @@ class CheckpointManager:
         from datetime import datetime
 
         try:
-            state_file = self._xhtml_state_path(translation_id, file_href)
+            state_file = self._state_file(translation_id, file_href)
         except SecurityError as e:
             _logger.error(f"Refusing to save partial state: {e}")
             return False
@@ -861,7 +900,8 @@ class CheckpointManager:
         from src.core.epub.xhtml_translation_state import XHTMLTranslationState
 
         try:
-            state_file = self._xhtml_state_path(translation_id, file_href)
+            self._state_files.pop((translation_id, file_href), None)
+            state_file = self._state_file(translation_id, file_href)
         except SecurityError as e:
             _logger.error(f"Refusing to load partial state: {e}")
             return None
@@ -902,7 +942,8 @@ class CheckpointManager:
             True if deleted successfully or file didn't exist
         """
         try:
-            state_file = self._xhtml_state_path(translation_id, file_href)
+            state_file = self._state_file(translation_id, file_href)
+            self._state_files.pop((translation_id, file_href), None)
         except SecurityError as e:
             _logger.warning(f"Refusing to delete partial state: {e}")
             return False

@@ -183,7 +183,12 @@ class BookRunState:
             earlier passes (baseline of the ``run_*`` twins).
         unfinished_units / untranslated_units / degraded_units: Job-level
             ``{href: [chunk_index, ...]}`` maps (issue #261, D8/D10).
-        retry_tickets: Files below the resume pointer re-entered this pass.
+        retry_tickets: Files below the resume pointer re-entered this pass,
+            with the chunks they owe. The list may be empty: a file that could
+            not be counted, or whose translation only has to be stored again.
+        unsaved_units: Files whose repaired version could not be stored, in
+            the shape of ``unfinished_units``. Persisted with it, so the next
+            resume rebuilds them from their partial state.
         completed_chunks: Chunks done in files before the current one.
         run_total_chunks / run_is_repair: Scope of this pass.
         last_completed_file_idx: Monotonic checkpoint pointer.
@@ -210,6 +215,7 @@ class BookRunState:
     untranslated_units: Dict[str, List[int]] = field(default_factory=dict)
     degraded_units: Dict[str, List[int]] = field(default_factory=dict)
     retry_tickets: Dict[str, List[int]] = field(default_factory=dict)
+    unsaved_units: Dict[str, List[int]] = field(default_factory=dict)
     completed_chunks: int = 0
     run_total_chunks: int = 0
     run_is_repair: bool = False

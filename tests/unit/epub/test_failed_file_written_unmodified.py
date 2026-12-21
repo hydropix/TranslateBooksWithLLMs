@@ -70,7 +70,7 @@ async def test_failed_file_keeps_its_boilerplate_and_ruby(tmp_path, monkeypatch)
         make_ctx(),
     )
 
-    assert result.status is JobStatus.PARTIAL
+    assert result.status is JobStatus.FAILED  # its only file
     with zipfile.ZipFile(out) as archive:
         written = archive.read("OEBPS/ch1.xhtml").decode("utf-8")
     assert "sharedaddy" in written

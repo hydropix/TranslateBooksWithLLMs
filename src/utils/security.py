@@ -139,6 +139,18 @@ def resolve_within(base: Union[str, Path], relative: str) -> Path:
     return resolved
 
 
+# Job ids become directory names under data/uploads. Every id the server mints
+# (new_job_id: 'trans_<ms>_<hex>') and every legacy one fits this pattern, which
+# by construction excludes path separators ('/' and '\'), dots (so '.' and
+# '..'), drive letters ('C:') and absolute paths.
+_JOB_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
+
+
+def is_valid_job_id(job_id) -> bool:
+    """Return True if `job_id` is a plain job identifier, safe as a path segment."""
+    return isinstance(job_id, str) and _JOB_ID_RE.fullmatch(job_id) is not None
+
+
 @dataclass
 class FileValidationResult:
     """Result of file validation"""

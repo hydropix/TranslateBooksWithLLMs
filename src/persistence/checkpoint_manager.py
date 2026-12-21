@@ -10,7 +10,9 @@ import time
 from typing import TYPE_CHECKING, Optional, Dict, List, Any, Tuple
 from pathlib import Path
 from .database import Database
-from src.utils.security import SecurityError, resolve_within
+from src.utils.security import (
+    SecurityError, is_valid_job_id, is_within_directory, resolve_within,
+)
 
 if TYPE_CHECKING:
     from src.core.epub.xhtml_translation_state import XHTMLTranslationState
@@ -49,6 +51,26 @@ class CheckpointManager:
         self.uploads_dir = Path("data/uploads")
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self.server_session_id = server_session_id
+
+    def job_dir(self, translation_id: str) -> Path:
+        """
+        Return the upload directory of a job. The only place a job id becomes
+        a filesystem path: every caller goes through here.
+
+        Job ids reach this class from URL path segments, so an id such as
+        '..', '..\\..' or 'C:\\Users' must never be joined onto uploads_dir
+        (shutil.rmtree runs on the result).
+
+        Raises:
+            SecurityError: if `translation_id` is not a plain job id or the
+                resulting path escapes uploads_dir.
+        """
+        if not is_valid_job_id(translation_id):
+            raise SecurityError(f"Invalid job id: {translation_id!r}")
+        job_dir = self.uploads_dir / translation_id
+        if not is_within_directory(job_dir, self.uploads_dir):
+            raise SecurityError(f"Job directory escapes uploads: {translation_id!r}")
+        return job_dir
 
     def start_job(
         self,
@@ -132,7 +154,11 @@ class CheckpointManager:
 
         # Always preserve uploaded files for web interface
         # For CLI, only preserve if explicitly needed
-        job_upload_dir = self.uploads_dir / translation_id
+        try:
+            job_upload_dir = self.job_dir(translation_id)
+        except SecurityError as e:
+            _logger.warning(f"Not preserving input file: {e}")
+            return
         job_upload_dir.mkdir(parents=True, exist_ok=True)
 
         # Keep the original filename (including any hash prefix)
@@ -424,7 +450,11 @@ class CheckpointManager:
         # Clean up upload directories for deleted jobs
         files_cleaned = 0
         for job_id in old_jobs:
-            job_upload_dir = self.uploads_dir / job_id
+            try:
+                job_upload_dir = self.job_dir(job_id)
+            except SecurityError as e:
+                _logger.warning(f"Skipping upload cleanup: {e}")
+                continue
             if job_upload_dir.exists():
                 try:
                     shutil.rmtree(job_upload_dir)
@@ -589,11 +619,16 @@ class CheckpointManager:
         Returns:
             True if deleted successfully
         """
+        try:
+            job_upload_dir = self.job_dir(translation_id)
+        except SecurityError as e:
+            _logger.warning(f"Refusing to delete checkpoint: {e}")
+            return False
+
         # Delete from database (chunks deleted via CASCADE)
         db_deleted = self.db.delete_job(translation_id)
 
         # Delete preserved files
-        job_upload_dir = self.uploads_dir / translation_id
         if job_upload_dir.exists():
             try:
                 shutil.rmtree(job_upload_dir)
@@ -622,7 +657,11 @@ class CheckpointManager:
         """
         ok = self.db.delete_chunks(translation_id)
 
-        job_upload_dir = self.uploads_dir / translation_id
+        try:
+            job_upload_dir = self.job_dir(translation_id)
+        except SecurityError as e:
+            _logger.warning(f"Not pruning upload directory: {e}")
+            return ok
         if job_upload_dir.exists():
             try:
                 shutil.rmtree(job_upload_dir)
@@ -670,7 +709,11 @@ class CheckpointManager:
         Returns:
             True if saved successfully
         """
-        job_dir = self.uploads_dir / translation_id / "translated_files"
+        try:
+            job_dir = self.job_dir(translation_id) / "translated_files"
+        except SecurityError as e:
+            _logger.error(f"Refusing to save EPUB file: {e}")
+            return False
         job_dir.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -704,7 +747,11 @@ class CheckpointManager:
         Returns:
             True if restore successful
         """
-        translated_files_dir = self.uploads_dir / translation_id / "translated_files"
+        try:
+            translated_files_dir = self.job_dir(translation_id) / "translated_files"
+        except SecurityError as e:
+            _logger.error(f"Refusing to restore EPUB files: {e}")
+            return False
         if not translated_files_dir.exists():
             return False
 
@@ -742,6 +789,8 @@ class CheckpointManager:
         byte-for-byte identical to the original inline version so that state
         files already on disk keep resolving to the same path.
 
+        Raises SecurityError for an invalid job id (see job_dir).
+
         Does NOT create the parent directory; callers that write must call
         `mkdir(parents=True, exist_ok=True)` on the returned path's parent
         themselves.
@@ -751,7 +800,7 @@ class CheckpointManager:
         # drive-relative path and drop the state directory in front of it.
         # Hrefs without ':' keep their historical file name.
         safe_filename = safe_filename.replace(':', '_')
-        return self.uploads_dir / translation_id / "xhtml_states" / f"{safe_filename}.json"
+        return self.job_dir(translation_id) / "xhtml_states" / f"{safe_filename}.json"
 
     def save_xhtml_partial_state(
         self,
@@ -776,7 +825,11 @@ class CheckpointManager:
         from datetime import datetime
         import json
 
-        state_file = self._xhtml_state_path(translation_id, file_href)
+        try:
+            state_file = self._xhtml_state_path(translation_id, file_href)
+        except SecurityError as e:
+            _logger.error(f"Refusing to save partial state: {e}")
+            return False
         state_file.parent.mkdir(parents=True, exist_ok=True)
 
         # Update timestamp
@@ -825,7 +878,11 @@ class CheckpointManager:
         import json
         from src.core.epub.xhtml_translation_state import XHTMLTranslationState
 
-        state_file = self._xhtml_state_path(translation_id, file_href)
+        try:
+            state_file = self._xhtml_state_path(translation_id, file_href)
+        except SecurityError as e:
+            _logger.error(f"Refusing to load partial state: {e}")
+            return None
 
         if not state_file.exists():
             return None
@@ -862,7 +919,11 @@ class CheckpointManager:
         Returns:
             True if deleted successfully or file didn't exist
         """
-        state_file = self._xhtml_state_path(translation_id, file_href)
+        try:
+            state_file = self._xhtml_state_path(translation_id, file_href)
+        except SecurityError as e:
+            _logger.warning(f"Refusing to delete partial state: {e}")
+            return False
 
         if state_file.exists():
             try:
@@ -885,7 +946,11 @@ class CheckpointManager:
         """
         import json
 
-        states_dir = self.uploads_dir / translation_id / "xhtml_states"
+        try:
+            states_dir = self.job_dir(translation_id) / "xhtml_states"
+        except SecurityError as e:
+            _logger.warning(f"Not listing partial states: {e}")
+            return []
         if not states_dir.exists():
             return []
 

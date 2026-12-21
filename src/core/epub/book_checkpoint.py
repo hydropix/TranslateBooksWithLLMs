@@ -47,7 +47,7 @@ async def restore_checkpoint_files(
                          "Warning: Could not restore all files from checkpoint. Translation will continue from scratch.")
         return restored_docs
 
-    checkpoint_files_dir = checkpoint_manager.uploads_dir / translation_id / "translated_files"
+    checkpoint_files_dir = checkpoint_manager.job_dir(translation_id) / "translated_files"
 
     if not checkpoint_files_dir.exists():
         if log_callback:

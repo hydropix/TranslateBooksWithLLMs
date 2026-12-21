@@ -280,6 +280,7 @@ docker run -d -p 5000:5000 my-custom-translator
 
 ## Security Considerations
 
+- **Access**: The web UI has no password, and `-p 5000:5000` publishes it on every network interface of the host. Anyone who can reach the port has full control of the application. To limit it to the host itself, publish it as `-p 127.0.0.1:5000:5000` (or `"127.0.0.1:5000:5000"` under `ports:` in a compose file); to open it wider, put it behind a reverse proxy that asks for a login
 - **API Keys**: Never commit API keys to `.env` files in version control
 - **Network**: Use Docker networks to isolate containers
 - **Volumes**: Mount volumes with minimal necessary permissions

@@ -490,6 +490,8 @@ server {
 }
 ```
 
+The web UI has no password of its own: have the reverse proxy ask for a login before it is reachable from outside a network you trust.
+
 The server checks the `Host` header to block DNS-rebinding attacks. The Docker setup binds to `HOST=0.0.0.0`, where, with no `ALLOWED_HOSTS`, only names that can belong to your own network are accepted: `localhost`, private, loopback and link-local addresses (`192.168.1.20`, `10.0.0.5`, Tailscale `100.x` addresses), single-label names (`nas`, a Docker service name) and names ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.intranet`, `.corp`, `.private` or `.ts.net`, plus `host.docker.internal`. Opening the UI from another computer by IP address or by such a name keeps working with no configuration.
 
 A public domain name forwarded by a reverse proxy, such as `translate.example.com` in the example above, is rejected with HTTP 403 until you list it (whatever `HOST` is):

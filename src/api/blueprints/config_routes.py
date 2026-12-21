@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, request, jsonify, render_template, make_response
 from pathlib import Path
 
+from src.utils.env_values import UnsafeEnvValueError, format_env_value, has_env_reference
 from src.utils.webhook_secrets import (
     mask_webhook_url,
     mask_webhook_headers,
@@ -68,7 +69,7 @@ from src.core.llm.base import normalize_api_keys
 from src.utils.openai_models import OPENAI_DEFAULT_MODEL, OPENAI_STATIC_MODELS
 from src.api.api_keys import resolve_api_key as _resolve_api_key
 from src.core.llm.credentials import PROVIDER_KEY_SETTINGS
-from src.api.services.endpoint_validator import EndpointValidator
+from src.api.services.endpoint_validator import DEFAULT_ALLOWED_HOSTS, EndpointValidator
 from src.api.services.credential_guard import (
     DROP as GUARD_DROP,
     guard_request_credentials,
@@ -95,6 +96,16 @@ def _strip_query_and_fragment(url):
 
 def _is_model_name(value):
     return isinstance(value, str) and bool(_MODEL_NAME_RE.match(value))
+
+
+# llama.cpp and similar servers name a model after its weights file, path and
+# blanks included. Only the extension makes such a string a model name.
+_MODEL_FILE_RE = re.compile(r'^[^\x00-\x1f<>"]{1,300}\.(?:gguf|ggml|bin|safetensors)$', re.IGNORECASE)
+
+
+def _is_local_model_id(value):
+    return _is_model_name(value) or (
+        isinstance(value, str) and bool(_MODEL_FILE_RE.match(value)))
 
 
 # --- UI preferences shared across devices ------------------------------------
@@ -717,18 +728,28 @@ def create_config_blueprint(server_session_id=None):
 
             if response.status_code == 200:
                 data = response.json()
-                models_data = data.get('data', [])
+                models_data = data.get('data', []) if isinstance(data, dict) else []
+                if not isinstance(models_data, list):
+                    models_data = []
 
                 if models_data:
+                    # A public provider is trusted for its own ids. Any other
+                    # host may be an internal service: keep model names only.
+                    known_host = parsed_base.hostname in DEFAULT_ALLOWED_HOSTS
                     models = []
                     for m in models_data:
-                        model_id = m.get('id', '')
+                        model_id = m.get('id') if isinstance(m, dict) else None
+                        if not isinstance(model_id, str):
+                            continue
+                        if not known_host and not _is_local_model_id(model_id):
+                            continue
+                        owner = m.get('owned_by')
                         if 'embedding' in model_id.lower() or 'whisper' in model_id.lower():
                             continue
                         models.append({
                             'id': model_id,
                             'name': model_id,
-                            'owned_by': m.get('owned_by', 'unknown')
+                            'owned_by': owner if _is_model_name(owner) else 'unknown'
                         })
 
                     models.sort(key=lambda x: x['name'].lower())
@@ -748,7 +769,7 @@ def create_config_blueprint(server_session_id=None):
                             "count": len(models)
                         })
 
-                fetch_error = "Endpoint returned no models (HTTP 200, empty data)"
+                fetch_error = "Endpoint returned no models (HTTP 200, no usable model name)"
             else:
                 # Status only: the body of a request-chosen host is never
                 # returned to the client. It goes to the server log instead.
@@ -758,13 +779,15 @@ def create_config_blueprint(server_session_id=None):
                                    models_url, response.status_code, response.text[:200])
 
         except requests.exceptions.SSLError as e:
-            fetch_error = f"SSL error ({e}). If this is a local server, use http:// instead of https://"
+            # Exception texts can quote the peer (status line, redirect target):
+            # the client gets fixed wording, the server log keeps the details.
+            fetch_error = "SSL error. If this is a local server, use http:// instead of https://"
             logger.warning(f"OpenAI-compatible models fetch SSL error at {base_url}: {e}")
         except requests.exceptions.ConnectionError as e:
-            fetch_error = f"Could not connect to {base_url} ({e})"
+            fetch_error = f"Could not connect to {base_url}"
             logger.warning(f"OpenAI-compatible models fetch connection error at {base_url}: {e}")
         except Exception as e:
-            fetch_error = f"{type(e).__name__}: {e}"
+            fetch_error = f"Unexpected answer from {base_url} ({type(e).__name__})"
             logger.warning(f"OpenAI-compatible models fetch failed at {base_url}: {e}")
 
         # Custom endpoints get an error rather than the cloud list, because
@@ -923,10 +946,8 @@ def create_config_blueprint(server_session_id=None):
         config_path = get_config_path()
         return Path(config_path) / '.env'
 
-    # Keys whose values may contain spaces, '#', or JSON braces. python-dotenv
-    # parses unquoted values up to a '#' (treated as inline comment), so a raw
-    # JSON payload like {"text":"hi #1"} would be silently truncated. Wrap in
-    # single quotes (JSON never produces single quotes, so no escape needed).
+    # Keys whose values routinely contain spaces, '#', or JSON braces: always
+    # quoted, for readability. Any other value is quoted only when it needs it.
     _QUOTED_ENV_KEYS = {
         'NOTIFY_WEBHOOK_URL',
         'NOTIFY_WEBHOOK_HEADERS',
@@ -935,16 +956,7 @@ def create_config_blueprint(server_session_id=None):
     }
 
     def _format_env_value(key: str, value: str) -> str:
-        if not value:
-            return ''
-        if key not in _QUOTED_ENV_KEYS:
-            return value
-        if "'" not in value:
-            return f"'{value}'"
-        # Fallback if the user did inject single quotes — use double quotes
-        # with the minimal escaping python-dotenv understands.
-        escaped = value.replace('\\', '\\\\').replace('"', '\\"')
-        return f'"{escaped}"'
+        return format_env_value(value, quoted=key in _QUOTED_ENV_KEYS)
 
     def _update_env_file(updates: dict) -> bool:
         """
@@ -1131,6 +1143,18 @@ def create_config_blueprint(server_session_id=None):
             if not updates:
                 return jsonify({"error": "No valid settings to save"}), 400
 
+            # ${NAME} in .env is replaced by another variable when the file is
+            # loaded. That is for the operator editing the file, not for a
+            # request: these settings are readable through the API.
+            referencing = [k for k, v in updates.items() if has_env_reference(v)]
+            if referencing:
+                return jsonify({
+                    "error": "Settings saved here cannot contain '${'. To reference an "
+                             "environment variable, edit the .env file on the server.",
+                    "error_code": "env_reference_rejected",
+                    "fields": referencing,
+                }), 400
+
             # A saved endpoint becomes the server default, which the stored
             # key then follows on every later request. Apply the same guard
             # as a per-request endpoint: it must be allowed, and moving the
@@ -1161,18 +1185,29 @@ def create_config_blueprint(server_session_id=None):
                 updates['NOTIFY_WEBHOOK_URL'] = unmask_webhook_url(
                     updates['NOTIFY_WEBHOOK_URL'], _config.NOTIFY_WEBHOOK_URL)
             effective_url = updates.get('NOTIFY_WEBHOOK_URL', _config.NOTIFY_WEBHOOK_URL)
-            if same_origin(effective_url, _config.NOTIFY_WEBHOOK_URL):
+            carried_over = []
+            if (effective_url == _config.NOTIFY_WEBHOOK_URL
+                    or same_origin(effective_url, _config.NOTIFY_WEBHOOK_URL)):
                 if 'NOTIFY_WEBHOOK_HEADERS' in updates:
                     updates['NOTIFY_WEBHOOK_HEADERS'] = unmask_webhook_headers(
                         updates['NOTIFY_WEBHOOK_HEADERS'], _config.NOTIFY_WEBHOOK_HEADERS)
                 if 'NOTIFY_WEBHOOK_PAYLOAD' in updates:
                     updates['NOTIFY_WEBHOOK_PAYLOAD'] = unmask_webhook_payload(
                         updates['NOTIFY_WEBHOOK_PAYLOAD'], _config.NOTIFY_WEBHOOK_PAYLOAD)
+            else:
+                # Fields the request leaves out keep their stored value, which
+                # belongs to the previous destination.
+                carried_over = [
+                    key for key, mask in (('NOTIFY_WEBHOOK_HEADERS', mask_webhook_headers),
+                                          ('NOTIFY_WEBHOOK_PAYLOAD', mask_webhook_payload))
+                    if effective_url and key not in updates
+                    and has_mask(mask(getattr(_config, key, '')))
+                ]
 
             # Never write a mask marker to .env: reject and ask for the secret again.
             unresolved = [
                 k for k in ('NOTIFY_WEBHOOK_URL', 'NOTIFY_WEBHOOK_HEADERS', 'NOTIFY_WEBHOOK_PAYLOAD')
-                if has_mask(updates.get(k))
+                if has_mask(updates.get(k)) or k in carried_over
             ]
             if unresolved:
                 return jsonify({
@@ -1197,6 +1232,8 @@ def create_config_blueprint(server_session_id=None):
                 "saved_keys": list(updates.keys())
             })
 
+        except UnsafeEnvValueError as e:
+            return jsonify({"error": f"Invalid setting value: {e}"}), 400
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
             return jsonify({"error": f"Failed to save settings: {str(e)}"}), 500

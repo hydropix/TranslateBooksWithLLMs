@@ -51,9 +51,17 @@ def _split_netloc(netloc: str):
 
 
 def _origin(url: str):
-    """(scheme, hostname, port) or None when the URL cannot be parsed."""
+    """(scheme, hostname, port) or None when the URL cannot be parsed.
+
+    A backslash or a blank in the authority, or a control character anywhere,
+    makes URL parsers disagree on where the host ends, so such a URL has no
+    trustworthy origin.
+    """
     try:
         parts = urlsplit(url)
+        if (any(c == '\\' or c.isspace() for c in parts.netloc)
+                or any(ord(c) < 32 for c in url)):
+            return None
         return (parts.scheme.lower(), (parts.hostname or "").lower(), parts.port)
     except ValueError:
         return None

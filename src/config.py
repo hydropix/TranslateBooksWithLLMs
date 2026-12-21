@@ -2,6 +2,7 @@
 Centralized configuration class
 """
 import os
+import re
 import sys
 import logging
 from pathlib import Path
@@ -43,6 +44,11 @@ ENV_FILE_MISSING = not _env_exists
 if ENV_FILE_MISSING and _is_frozen and _debug_mode:
     # Running as executable - silently use defaults
     _config_logger.debug("⚠️  .env not found, using defaults (executable mode)")
+
+# Endpoints the web UI may rewrite in .env, as the process environment (Docker,
+# shell) set them before the file is read: see operator_endpoints().
+_PROCESS_ENDPOINTS = tuple(
+    os.environ.get(name, '') for name in ('OLLAMA_API_ENDPOINT', 'OPENAI_API_ENDPOINT'))
 
 # Load .env file if it exists
 _dotenv_result = load_dotenv(_env_file)
@@ -108,6 +114,46 @@ _NOTIFY_BOOL_ATTRS = {'NOTIFY_ON_SUCCESS', 'NOTIFY_ON_FAILURE', 'NOTIFY_ON_INTER
 _NOTIFY_INT_ATTRS = {'NOTIFY_TIMEOUT_SECONDS'}
 _INT_ATTRS = {'PARALLEL_TRANSLATIONS', 'MAX_TOKENS_PER_CHUNK'}
 
+# Shorter keys are placeholders for local servers ("none", "lm-studio"), which
+# may legitimately appear inside another setting.
+_MIN_SECRET_CHARS = 16
+
+
+def _drop_settings_holding_api_keys(g):
+    """Reset a reloadable setting whose value contains a provider API key.
+
+    These settings are returned by the API or sent to the webhook, so none may
+    carry a key. The web UI refuses to store such a value; this also covers one
+    already present in .env.
+    """
+    secrets = {
+        part.strip()
+        for attr, _env_var, _default in _RELOADABLE_ENV_SETTINGS if attr.endswith('_API_KEY')
+        for part in re.split(r'[,\n]', g[attr] or '')
+        if len(part.strip()) >= _MIN_SECRET_CHARS
+    }
+    for attr, env_var, default in _RELOADABLE_ENV_SETTINGS:
+        value = g[attr]
+        if attr.endswith('_API_KEY') or not isinstance(value, str):
+            continue
+        if any(secret in value for secret in secrets):
+            _config_logger.warning(
+                "Ignoring %s: its value contains a provider API key. "
+                "Check this line in .env.", env_var)
+            os.environ.pop(env_var, None)
+            g[attr] = default or (None if attr == 'REASONING_EFFORT' else '')
+
+
+def operator_endpoints():
+    """LLM endpoints chosen by the operator, never by a web request.
+
+    Excludes the values /api/settings can write, unless the process environment
+    set them. API_ENDPOINT has no web setting, so it always qualifies.
+    """
+    return tuple(url for url in (
+        *_PROCESS_ENDPOINTS, os.getenv('API_ENDPOINT', ''), NIM_API_ENDPOINT,
+    ) if url)
+
 
 def _apply_reloadable_env_settings():
     g = globals()
@@ -124,6 +170,7 @@ def _apply_reloadable_env_settings():
             g[attr] = str(raw).strip() or None
         else:
             g[attr] = raw
+    _drop_settings_holding_api_keys(g)
     # Legacy alias: API_ENDPOINT falls back to OLLAMA_API_ENDPOINT
     g['API_ENDPOINT'] = os.getenv('API_ENDPOINT', g['OLLAMA_API_ENDPOINT'])
 

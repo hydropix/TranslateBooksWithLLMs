@@ -20,6 +20,7 @@ from .chunk_fallback import keep_edge_whitespace, validate_placeholders
 from .engine_log import report_error
 from .placeholder_renumberer import globalize_placeholders, localize_placeholders
 from ..context_optimizer import AdaptiveContextManager
+from ..request_core import extract_answer
 
 
 async def request_refinement(
@@ -30,6 +31,7 @@ async def request_refinement(
     log_callback: Optional[Callable],
     *,
     extract: bool = True,
+    draft_text: str = "",
 ) -> Any:
     """Send one refinement request through the shared request core.
 
@@ -39,7 +41,8 @@ async def request_refinement(
     truncation or a repetition loop until the context manager refuses; the
     call has its own growth budget, given back when it fails.
     ``extract=False`` hands back the raw answer of callers with their own
-    response format (term-fix).
+    response format (term-fix). ``draft_text`` is the text to refine, which
+    the core compares the answer with.
     """
     from ..request_core import ContextBudget, REFINEMENT_LABELS, request_chunk
 
@@ -48,7 +51,7 @@ async def request_refinement(
     with ContextBudget(context_manager) as budget:
         outcome = await request_chunk(
             llm_client, prompt_pair,
-            source_text="",
+            source_text=draft_text,
             allow_raw_fallback=False,
             context_manager=context_manager,
             log_callback=log_callback,
@@ -100,18 +103,19 @@ class _ChunkRefiner:
         self.max_refine_retries = max_refine_retries
         self.total_chunks = total_chunks
 
-    def _request(self, prompt_pair: Any):
+    def _request(self, prompt_pair: Any, draft_text: str):
         return request_refinement(self.llm_client, self.context_manager, prompt_pair,
-                                  self.model_name, self.log_callback)
+                                  self.model_name, self.log_callback, draft_text=draft_text)
 
     async def _retry_corrupted_placeholders(self, llm_response: Any, prompt_pair: Any,
-                                            local_tag_map: Dict, idx: int) -> Any:
+                                            local_tag_map: Dict, idx: int,
+                                            draft_text: str) -> Any:
         """Re-prompt with an explicit reminder (bounded) while the refined
         text corrupts the placeholders; the last response."""
         refine_attempt = 0
         while (refine_attempt < self.max_refine_retries and local_tag_map
                and llm_response and llm_response.content):
-            candidate = self.llm_client.extract_translation(llm_response.content)
+            candidate = extract_answer(self.llm_client, llm_response.content, draft_text)
             if not candidate or validate_placeholders(candidate, local_tag_map):
                 break
             refine_attempt += 1
@@ -122,7 +126,7 @@ class _ChunkRefiner:
                 system=prompt_pair.system,
                 user=prompt_pair.user + build_refine_placeholder_reminder(local_tag_map),
             )
-            llm_response = await self._request(retry_prompt)
+            llm_response = await self._request(retry_prompt, draft_text)
         return llm_response
 
     def _log_request(self, prompt_pair: Any) -> None:
@@ -158,7 +162,7 @@ class _ChunkRefiner:
                          f"Chunk {idx + 1}/{self.total_chunks}: refinement failed, using original")
             return translated_text
 
-        refined_text = self.llm_client.extract_translation(llm_response.content)
+        refined_text = extract_answer(self.llm_client, llm_response.content, translated_text)
         if not refined_text:
             if log_callback:
                 log_callback("epub_refinement_fallback",
@@ -201,10 +205,10 @@ class _ChunkRefiner:
         try:
             self._log_request(prompt_pair)
             start_time = time.time()
-            llm_response = await self._request(prompt_pair)
+            llm_response = await self._request(prompt_pair, text_for_refinement)
             execution_time = time.time() - start_time
             llm_response = await self._retry_corrupted_placeholders(
-                llm_response, prompt_pair, local_tag_map, idx)
+                llm_response, prompt_pair, local_tag_map, idx, text_for_refinement)
             self._log_response(llm_response, execution_time)
             return self._accept(llm_response, translated_text, local_tag_map, global_indices, idx)
         except Exception as e:

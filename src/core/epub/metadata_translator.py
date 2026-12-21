@@ -328,7 +328,11 @@ async def _request_metadata_translation(
     if response is None or not getattr(response, 'content', None):
         return None
     extracted = llm_client.extract_translation(response.content)
-    return extracted if extracted else response.content
+    if extracted:
+        return extracted
+    # Untagged: the payload is parsed, but never the reasoning around it.
+    from src.core.request_core import strip_reasoning
+    return strip_reasoning(response.content) or None
 
 
 def _requested_fields(

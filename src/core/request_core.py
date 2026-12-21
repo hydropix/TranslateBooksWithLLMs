@@ -18,6 +18,7 @@ Callers keep their own policy for a failed chunk (retry with another prompt,
 keep the draft, mark the chunk untranslated, split it on overflow).
 """
 
+import html
 import re
 import time
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from src.config import TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
 
 from .llm import ContextOverflowError, RepetitionLoopError
 from .llm.base import LLMResponse
+from .llm.utils.extraction import TranslationExtractor, contains_thinking_tag
 
 
 # --- Raw-response fallback guards (plain-text mode) ---------------------------
@@ -103,6 +105,32 @@ def raw_fallback_rejection_reason(raw: str, source: str) -> Optional[str]:
         if ratio < RAW_FALLBACK_MIN_RATIO or ratio > RAW_FALLBACK_MAX_RATIO:
             return f"its length is {ratio:.1f}x the source's"
     return None
+
+
+# --- Reading an answer ----------------------------------------------------------
+
+_EXTRACTOR = TranslationExtractor(TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT)
+
+
+def source_holds_thinking_tag(source_text: str) -> bool:
+    """True when the text to translate itself contains ``<think>`` or the like."""
+    return contains_thinking_tag(html.unescape(source_text or ""))
+
+
+def strip_reasoning(raw: str) -> str:
+    """``raw`` without the model's reasoning ("" when there is nothing else)."""
+    return _EXTRACTOR.strip_reasoning(raw)
+
+
+def extract_answer(client: Any, raw: str, source_text: str) -> Optional[str]:
+    """The translation held by ``raw``, or None.
+
+    Reasoning blocks are normally removed wherever they are. When the source
+    itself contains such a tag, the ones inside the answer are its content.
+    """
+    if source_holds_thinking_tag(source_text):
+        return _EXTRACTOR.extract(raw, keep_thinking_text=True)
+    return client.extract_translation(raw)
 
 
 # --- Tagged-answer acceptance (TXT / SRT / PGN) --------------------------------
@@ -209,7 +237,7 @@ class ChunkStatus(str, Enum):
     FALLBACK = "fallback"            # Untagged raw answer accepted (plain text)
     EMPTY = "empty"                  # Empty answer or empty tags
     TRUNCATED = "truncated"          # Output limit hit, or tag opened but never closed
-    REFUSED = "refused"              # Untagged answer rejected (refusal, echo, length)
+    REFUSED = "refused"              # Answer rejected (refusal, echo, length, split in parts)
     UNEXTRACTABLE = "unextractable"  # No tags and the raw fallback is not allowed
     OVERFLOW = "overflow"            # Prompt too large, context cannot grow further
     REPETITION = "repetition"        # Repetition loop the context could not cure
@@ -345,10 +373,11 @@ async def request_chunk(
             (status REFUSED), with a log line naming it.
     """
     last_response: Optional[LLMResponse] = None
-    # One plain repeat of the request for an unclosed tag, once the context
-    # cannot (or need not) grow: on cloud providers this cut-off is usually
-    # transient and the same prompt goes through on the next call (#354).
-    unclosed_retry_left = True
+    # One plain repeat of the request for an answer that lost text: cut off
+    # once the context cannot (or need not) grow (on cloud providers this is
+    # usually transient, #354), or split in several blocks.
+    retry_left = True
+    keep_thinking = source_holds_thinking_tag(source_text)
     while True:
         kwargs = {"system_prompt": prompt.system}
         if model:
@@ -449,8 +478,22 @@ async def request_chunk(
             return ChunkOutcome(ChunkStatus.TRUNCATED, response=response,
                                 detail="output token limit")
 
-        text = client.extract_translation(raw)
-        if text and text.strip():
+        text = extract_answer(client, raw, source_text)
+        cut_off = _EXTRACTOR.is_cut_off(raw, keep_thinking)
+        if text and text.strip() and not cut_off:
+            lost = _EXTRACTOR.lost_blocks(raw, source_text, keep_thinking)
+            if lost:
+                if retry_left:
+                    retry_left = False
+                    _log(log_callback, labels.unclosed_retry,
+                         f"🔄 {labels.noun} split its answer into {lost + 1} separate blocks. "
+                         f"Retrying once...")
+                    continue
+                _log(log_callback, labels.rejected,
+                     f"⚠️ {labels.noun} split its answer into {lost + 1} separate blocks "
+                     f"again: keeping only one would lose text. {labels.on_failure}")
+                return ChunkOutcome(ChunkStatus.REFUSED, response=response,
+                                    detail="answer split into several blocks")
             problem = answer_check(source_text, text) if answer_check else None
             if problem:
                 _log(log_callback, labels.rejected,
@@ -458,9 +501,9 @@ async def request_chunk(
                 return ChunkOutcome(ChunkStatus.REFUSED, response=response, detail=problem)
             return ChunkOutcome(ChunkStatus.OK, text=text, response=response)
 
-        stripped = raw.strip()
-        if stripped.startswith(TRANSLATE_TAG_IN) and not stripped.endswith(TRANSLATE_TAG_OUT):
-            # The model opened the tag and stopped: implicit truncation.
+        if cut_off:
+            # The model stopped inside its reasoning or its answer: implicit
+            # truncation.
             if (context_manager is not None
                     and context_manager.should_retry_with_larger_context(
                         True, getattr(response, "context_used", 0))):
@@ -469,18 +512,19 @@ async def request_chunk(
                 context_manager.increase_context()
                 continue
             finish_reason = getattr(response, "finish_reason", None)
-            if unclosed_retry_left:
-                unclosed_retry_left = False
+            if retry_left:
+                retry_left = False
                 _log(log_callback, labels.unclosed_retry,
-                     f"🔄 Response opened the translation tag but never closed it "
+                     f"🔄 Response stopped before the closing translation tag "
                      f"(finish_reason: {finish_reason}). Retrying once...")
                 continue
             _log(log_callback, labels.unclosed,
-                 f"⚠️ Response opened the translation tag but never closed it "
+                 f"⚠️ Response stopped before the closing translation tag "
                  f"(finish_reason: {finish_reason}): the output was cut off. "
                  f"{labels.on_failure}")
             return ChunkOutcome(ChunkStatus.TRUNCATED, response=response, detail="unclosed tag")
 
+        stripped = raw.strip() if keep_thinking else strip_reasoning(raw)
         if TRANSLATE_TAG_IN in stripped and TRANSLATE_TAG_OUT in stripped:
             _log(log_callback, labels.empty,
                  f"⚠️ {labels.noun} returned empty translation tags. {labels.on_failure}")
@@ -501,12 +545,21 @@ async def request_chunk(
             return ChunkOutcome(ChunkStatus.UNEXTRACTABLE, response=response,
                                 detail="tags missing")
 
-        if source_text and source_text in raw:
+        if keep_thinking and contains_thinking_tag(raw):
+            _log(log_callback, labels.rejected,
+                 f"⚠️ Untagged response rejected: its reasoning cannot be told apart "
+                 f"from the text. {labels.on_failure}")
+            return ChunkOutcome(ChunkStatus.REFUSED, response=response,
+                                detail="reasoning mixed with the text")
+
+        if source_text and source_text in stripped:
             _log(log_callback, labels.echo,
                  f"WARNING: response contains the input. {labels.on_failure}")
             return ChunkOutcome(ChunkStatus.REFUSED, response=response, detail="input echoed")
 
-        candidate = strip_raw_preamble(raw)
+        # A lone tag is all that is left of the format: never write it out.
+        candidate = strip_raw_preamble(
+            stripped.replace(TRANSLATE_TAG_IN, "").replace(TRANSLATE_TAG_OUT, ""))
         rejection = raw_fallback_rejection_reason(candidate, source_text)
         if rejection:
             _log(log_callback, labels.rejected,

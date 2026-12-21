@@ -310,6 +310,7 @@ class OllamaProvider(LLMProvider):
         completion_tokens = 0
         abort_reason = None
         done_reason = None
+        finished = False
 
         # Safe limit for completion tokens, refined once the prompt size is known.
         max_completion_tokens = int(context_window * 0.85)
@@ -331,6 +332,16 @@ class OllamaProvider(LLMProvider):
                         chunk_data = json.loads(line)
                     except json.JSONDecodeError:
                         continue
+
+                    # A failure after the first tokens comes as a line of the
+                    # stream, under HTTP 200: what was received is incomplete.
+                    if chunk_data.get("error"):
+                        stream_error = chunk_data["error"]
+                        if isinstance(stream_error, dict):
+                            stream_error = stream_error.get("message") or stream_error
+                        raise ProviderError(
+                            f"error during the answer: {stream_error}", retryable=True,
+                            safe_message="the server reported an error during the answer")
 
                     # Prompt tokens arrive once, in the first chunk.
                     if chunk_data.get("prompt_eval_count"):
@@ -380,6 +391,7 @@ class OllamaProvider(LLMProvider):
                         prompt_tokens = chunk_data.get("prompt_eval_count", prompt_tokens)
                         completion_tokens = chunk_data.get("eval_count", completion_tokens)
                         done_reason = chunk_data.get("done_reason")
+                        finished = True
                         break
             finally:
                 # Close the stream so no "Task was destroyed but it is pending".
@@ -393,6 +405,10 @@ class OllamaProvider(LLMProvider):
                 f"Context window ({context_window}) is too small. "
                 f"Prompt used ~{prompt_tokens} tokens, leaving insufficient space for response."
             )
+
+        if not finished:
+            text = "the answer stopped before its end"
+            raise ProviderError(text, retryable=True, transport=True, safe_message=text)
 
         content = "".join(content_chunks)
         thinking = "".join(thinking_chunks)

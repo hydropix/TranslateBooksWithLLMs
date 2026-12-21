@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import logging
 import uuid
+from pathlib import Path
 
 # Force UTF-8 stdio before anything prints, so emoji log lines (💬, ✅, ❌, ...)
 # don't crash on Windows cp1252 consoles. See issue #184.
@@ -25,6 +26,7 @@ from src.utils.unified_logger import setup_cli_logger, LogType
 from src.tts.tts_config import TTS_ENABLED, TTS_VOICE, TTS_RATE, TTS_BITRATE, TTS_OUTPUT_FORMAT
 from src.persistence.checkpoint_manager import CheckpointManager
 from src.core.job import JobConfig, JobConfigError, JobResult, JobStatus
+from src.core.job.prepare import CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG, resolve_custom_instructions, snapshot_glossary
 from src.core.job.runner import JobRunner, JobSinks
 from src.core.llm.credentials import KEY_PROVIDERS
 
@@ -152,6 +154,68 @@ def _cli_glossary_store():
     return GlossaryStore()
 
 
+def _strict_input_errors(job: JobConfig) -> list[str]:
+    """Return selected-input warnings that strict CLI runs treat as errors."""
+    errors = [notice for notice in job.notices if notice.startswith("⚠️")]
+    options = job.engine_prompt_options()
+
+    custom_instruction_file = options.get('custom_instruction_file')
+    if custom_instruction_file:
+        if options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG):
+            if not (options.get('custom_instructions')
+                    or options.get('refinement_instructions')):
+                errors.append(
+                    f"⚠️ Custom instructions file '{custom_instruction_file}' was selected "
+                    "but no instructions were stored with the job."
+                )
+        else:
+            def capture(key, message="", data=None):
+                if key in {
+                    "custom_instructions_invalid",
+                    "custom_instructions_empty",
+                    "custom_instructions_missing",
+                    "custom_instructions_error",
+                }:
+                    errors.append(message.removesuffix(
+                        " Translation will proceed without it."
+                    ))
+
+            resolve_custom_instructions(
+                options, Path(os.getcwd()) / 'Custom_Instructions', capture
+            )
+
+    glossary_id = options.get('glossary_id')
+    if glossary_id is not None and not options.get('glossary_terms'):
+        try:
+            normalized_glossary_id = int(glossary_id)
+        except (TypeError, ValueError):
+            errors.append(f"⚠️ Could not load glossary: glossary {glossary_id} not found")
+        else:
+            if normalized_glossary_id <= 0:
+                errors.append(f"⚠️ Could not load glossary: glossary {glossary_id} not found")
+            else:
+                glossary_options = dict(options)
+                glossary_options['glossary_id'] = normalized_glossary_id
+                snapshot_glossary(glossary_options, _cli_glossary_store)
+                if glossary_options.get('glossary_load_error'):
+                    errors.append(
+                        f"⚠️ Could not load glossary: "
+                        f"{glossary_options['glossary_load_error']}"
+                    )
+                elif not glossary_options.get('glossary_terms'):
+                    errors.append(
+                        f"⚠️ Could not load glossary: glossary {glossary_id} has no terms"
+                    )
+
+    return errors
+
+
+def _check_strict_inputs(job: JobConfig, parser) -> None:
+    errors = _strict_input_errors(job)
+    if errors:
+        parser.error("--strict rejected selected inputs:\n  " + "\n  ".join(errors))
+
+
 def run_cli_job(job: JobConfig, logger, *, translation_id=None, checkpoint_manager=None,
                 is_resume=False, engines=None) -> JobResult:
     """Run a job from the command line and return its result."""
@@ -193,6 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--openai_api_endpoint", default=OPENAI_API_ENDPOINT, help="Endpoint used by the openai provider when --api_endpoint is not given (default: OPENAI_API_ENDPOINT from .env).")
     parser.add_argument("--nim_api_endpoint", default=NIM_API_ENDPOINT, help="Endpoint used by the nim provider when --api_endpoint is not given (default: NIM_API_ENDPOINT from .env).")
     parser.add_argument("--parallel", type=int, default=PARALLEL_TRANSLATIONS, metavar="N", help=f"Number of chunks translated concurrently (default: {PARALLEL_TRANSLATIONS}). Only cloud providers benefit; local providers (Ollama) are forced to 1. Values > 1 drop cross-chunk context chaining.")
+    parser.add_argument("--strict", action="store_true", help="Fail before translation when a selected custom-instruction preset or saved glossary cannot be loaded or is empty, or when the CLI emits a ⚠️ notice that an option is ignored. With --resume, check the custom-instruction and glossary selections stored with the job.")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output.")
     parser.add_argument("--failure-report", action="store_true", dest="failure_report", help="When the job finishes, write '<output name>.report.txt' next to the output listing the chunks left untranslated or with approximate tag placement, per file (default: WRITE_FAILURE_REPORT from .env, false).")
 
@@ -251,6 +316,8 @@ def main(argv=None) -> int:
             job = _resume_job(args, checkpoint_manager)
         except JobConfigError as e:
             parser.error(str(e))
+        if args.strict:
+            _check_strict_inputs(job, parser)
         return run_cli_job(job, logger, translation_id=args.resume,
                            checkpoint_manager=checkpoint_manager, is_resume=True).exit_code
 
@@ -265,6 +332,9 @@ def main(argv=None) -> int:
         job = JobConfig.from_cli_args(args)
     except JobConfigError as e:
         parser.error(str(e))
+
+    if args.strict:
+        _check_strict_inputs(job, parser)
 
     # If no .env was found, show the *effective* settings (issue #187).
     from src.config import warn_env_config_missing, PORT

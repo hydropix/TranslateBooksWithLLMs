@@ -104,6 +104,7 @@ Without it, the `openai` and `nim` providers use their own endpoint below, read 
 
 | Option | Description |
 |--------|-------------|
+| `--strict` | Exit with code 2 before translation if a selected custom-instruction preset or saved glossary cannot be loaded or is empty, or if the CLI emits a ⚠️ notice that an option is ignored. With `--resume`, checks the custom-instruction and glossary selections stored with the job. |
 | `--no-color` | Disable colored output |
 
 ### Exit Code and Resume
@@ -290,3 +291,4 @@ TTS_OUTPUT_FORMAT=opus
 |------|---------|
 | 0 | Success |
 | 1 | Error (check console output) |
+| 2 | Invalid CLI usage or a `--strict` preflight rejection |

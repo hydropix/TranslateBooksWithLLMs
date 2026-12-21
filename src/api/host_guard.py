@@ -13,14 +13,24 @@ Policy:
 * Bound to a loopback address (HOST=127.0.0.1, localhost or ::1, the default):
   only loopback Host names (localhost, 127.0.0.1, [::1], any port) and the
   entries of ALLOWED_HOSTS are accepted.
-* Bound to a non-loopback address (HOST=0.0.0.0, Docker / LAN): no check, unless
-  ALLOWED_HOSTS is set, in which case it is enforced (loopback names stay allowed).
+* Bound to a non-loopback address (HOST=0.0.0.0, Docker / LAN) with ALLOWED_HOSTS
+  set: only loopback names and the ALLOWED_HOSTS entries are accepted.
+* Bound to a non-loopback address without ALLOWED_HOSTS: any Host that can only
+  name a machine on the operator's own network is accepted (private, loopback
+  and link-local addresses, single-label names, .local/.lan/.internal and the
+  other suffixes of ``EndpointValidator.is_local_host``). A public domain name,
+  which is what a rebinding page sends, is refused. The check is syntactic on
+  purpose: the attacker controls how their own name resolves, so the Host
+  header is never resolved. A reverse proxy forwarding a public name must list
+  it in ALLOWED_HOSTS.
 
 The guard is a WSGI middleware wrapped around ``app.wsgi_app``. Installed after
 ``SocketIO(app)`` it sits outside the Engine.IO middleware, so it covers every
 Flask route *and* the ``/socket.io/`` handshake (polling and WebSocket upgrade).
 """
 import logging
+
+from src.api.services.endpoint_validator import EndpointValidator
 
 logger = logging.getLogger(__name__)
 
@@ -99,17 +109,19 @@ class HostGuardMiddleware:
     def __init__(self, wsgi_app, bind_host, allowed_hosts=''):
         self.wsgi_app = wsgi_app
         self.allowed = parse_allowed_hosts(allowed_hosts)
-        self.enforce = is_loopback_bind(bind_host) or bool(self.allowed)
+        # Non-loopback bind with no explicit list: accept the operator's own
+        # network names instead of an exact list (see the module docstring).
+        self.local_network_mode = not is_loopback_bind(bind_host) and not self.allowed
 
     def is_allowed(self, host_header):
-        if not self.enforce:
-            return True
         parsed = parse_host(host_header)
         if parsed is None:
             return False
         host, port = parsed
         if host in LOOPBACK_NAMES:
             return True
+        if self.local_network_mode:
+            return EndpointValidator.is_local_host(host)
         return any(
             host == allowed_host and (allowed_port is None or port == allowed_port)
             for allowed_host, allowed_port in self.allowed
@@ -138,7 +150,10 @@ def register_host_guard(app, bind_host, allowed_hosts=''):
     """
     guard = HostGuardMiddleware(app.wsgi_app, bind_host, allowed_hosts)
     app.wsgi_app = guard
-    if guard.enforce:
+    if guard.local_network_mode:
+        logger.info('Host header check enabled (local network names; '
+                    'set ALLOWED_HOSTS to accept a public name)')
+    else:
         logger.info(
             'Host header check enabled (loopback names%s)',
             ' + ALLOWED_HOSTS' if guard.allowed else '',

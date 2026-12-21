@@ -28,8 +28,15 @@ class FileService:
             filename: Name of the file to find
 
         Returns:
-            Path object if found, None otherwise
+            Path object if found, None otherwise. A name that is not a plain
+            file name (separator, '..', drive, network path) is never found,
+            whether or not the caller validated it first.
         """
+        from .path_validator import PathValidator
+
+        if not isinstance(filename, str) or not PathValidator.validate_filename(filename)[0]:
+            return None
+
         # Try main directory first
         main_path = self.output_dir / filename
         if main_path.exists() and main_path.is_file():

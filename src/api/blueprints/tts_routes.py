@@ -23,6 +23,7 @@ from src.tts.providers import (
 from src.tts.audio_processor import get_ffmpeg_status, install_ffmpeg_windows
 from src.utils.file_utils import generate_tts_for_translation
 from src.api.services import FileService
+from src.api.services.path_validator import PathValidator
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +215,15 @@ def create_tts_blueprint(output_dir, socketio):
             filename = data.get('filename')
             if not filename:
                 return jsonify({"error": "No filename provided"}), 400
+            if not isinstance(filename, str):
+                return jsonify({"error": "Invalid filename"}), 400
+            is_valid, error = PathValidator.validate_filename(filename)
+            if not is_valid:
+                return jsonify({"error": error}), 400
+            voice_error = PathValidator.validate_tts_voice(
+                data.get('tts_voice'), data.get('tts_voice_prompt_path'), output_dir)
+            if voice_error is not None:
+                return jsonify({"error": voice_error}), 400
 
             # Find the file
             file_path = file_service.find_file(filename)

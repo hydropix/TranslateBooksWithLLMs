@@ -148,6 +148,36 @@ class PathValidator:
         return resolved, None
 
     @staticmethod
+    def validate_tts_voice(
+        voice: Optional[str],
+        voice_prompt_path: Optional[str],
+        output_dir: Union[str, Path],
+    ) -> Optional[str]:
+        """
+        Check the two request fields the speech engine may open as a file.
+
+        ``voice`` is a voice name or language code; the local engine would also
+        take a path, which a request may not use. ``voice_prompt_path`` must be
+        a recording uploaded to ``<output_dir>/voice_prompts``, or the one the
+        operator configured in TTS_VOICE_PROMPT_PATH.
+
+        Returns an error message, or None when both are acceptable.
+        """
+        from src.tts.tts_config import TTS_VOICE, TTS_VOICE_PROMPT_PATH
+
+        if voice and voice != TTS_VOICE:
+            if not isinstance(voice, str) or any(c in voice for c in '/\\:'):
+                return "Invalid tts_voice: expected a voice name"
+            if os.path.isfile(voice):
+                return "Invalid tts_voice: expected a voice name"
+
+        if voice_prompt_path and voice_prompt_path != TTS_VOICE_PROMPT_PATH:
+            if not isinstance(voice_prompt_path, str) or not PathValidator.is_within_directory(
+                    voice_prompt_path, Path(output_dir) / 'voice_prompts'):
+                return "Invalid tts_voice_prompt_path: choose an uploaded voice prompt"
+        return None
+
+    @staticmethod
     def validate_filename(filename: str) -> Tuple[bool, str]:
         """
         Validate filename for security issues

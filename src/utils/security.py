@@ -79,8 +79,16 @@ def is_within_directory(path: Union[str, Path], directory: Union[str, Path]) -> 
     resolved (symlinks followed, '..' normalized) and compared with
     Path.relative_to, never str.startswith, which would treat
     '/uploads-evil' as inside '/uploads'.
+
+    On Windows, a network path (\\\\server\\share) outside the directory's own
+    share is refused before being resolved: resolving it would make Windows
+    contact, and authenticate to, a server named by the caller.
     """
     try:
+        drive = Path(path).drive
+        if drive.startswith('\\\\') and drive.lower() not in {
+                Path(directory).drive.lower(), Path(directory).resolve().drive.lower()}:
+            return False
         dir_resolved = Path(directory).resolve()
         path_resolved = Path(path).resolve()
     except (OSError, ValueError):

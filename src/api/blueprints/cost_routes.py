@@ -170,11 +170,12 @@ def _resolve_text_input(data: dict, uploads_dir: Path) -> str | None:
     if not file_path.is_absolute():
         file_path = uploads_dir / file_path
 
-    if not file_path.exists():
-        return None
-
+    # Containment first: an outside path must not even be probed.
     if not PathValidator.is_within_directory(file_path, uploads_dir):
         logger.warning("Refused estimation: path outside uploads dir")
+        return None
+
+    if not file_path.exists():
         return None
 
     return _extract_text_for_estimation(file_path)

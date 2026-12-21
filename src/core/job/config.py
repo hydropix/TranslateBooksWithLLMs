@@ -625,7 +625,13 @@ class JobConfig:
 
         context_window = _as_int(data.get('context_window'), cfg.OLLAMA_NUM_CTX, name='context_window')
         operation = OP_TERM_FIX if term_fix else (OP_REFINE if data.get('refine_only') else OP_TRANSLATE)
-        tts = TTSConfig.from_web_request(data).to_dict() if data.get('tts_enabled') else None
+        tts = None
+        if data.get('tts_enabled'):
+            voice_error = PathValidator.validate_tts_voice(
+                data.get('tts_voice'), data.get('tts_voice_prompt_path'), output_dir)
+            if voice_error is not None:
+                raise JobConfigError(voice_error)
+            tts = TTSConfig.from_web_request(data).to_dict()
 
         return cls(
             operation=operation,

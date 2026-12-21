@@ -481,7 +481,8 @@ HOST = os.getenv('HOST', '127.0.0.1')
 # DNS-rebinding protection (src/api/host_guard.py): extra Host header values the
 # server accepts, comma-separated, optional port (e.g. "translate.example.com,nas.lan:5000").
 # Loopback names are always accepted. Enforced whenever HOST is a loopback address,
-# and also on a non-loopback bind (0.0.0.0) as soon as it is set.
+# and also on a non-loopback bind (0.0.0.0) as soon as it is set; left unset there,
+# only local-network names and private addresses are accepted.
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '')
 # Resolve OUTPUT_DIR to an absolute path so downstream code (file listing, writes,
 # checkpoints) is independent of any later cwd change. A relative value still

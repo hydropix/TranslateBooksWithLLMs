@@ -4,8 +4,9 @@ Regression tests for the DNS-rebinding Host-header guard (src/api/host_guard.py)
 A DNS-rebinding page reaches the loopback server under the attacker's domain
 name, so the Host header is the only signal left. These tests pin the policy:
 a loopback bind accepts only loopback names plus ALLOWED_HOSTS, a non-loopback
-bind (Docker / LAN) is unchecked unless ALLOWED_HOSTS is set, and the check
-covers both Flask routes and the /socket.io/ handshake.
+bind (Docker / LAN) accepts local-network names only unless ALLOWED_HOSTS is
+set (then exactly that list), and the check covers both Flask routes and the
+/socket.io/ handshake.
 """
 import pytest
 from flask import Flask
@@ -111,11 +112,57 @@ def test_allowed_hosts_entry_with_port_pins_the_port():
     assert _get(app, '/', 'myhost.lan:5000').status_code == 403
 
 
+LOCAL_NETWORK_HOSTS = [
+    'localhost:5000', '127.0.0.1:5000', '[::1]:5000',
+    '192.168.1.20:5000', '10.0.0.5', '172.17.0.2:5000', '169.254.10.1',
+    '100.101.102.103:5000',            # Tailscale CGNAT address
+    '[fd00::1]:5000', '[fe80::1]:5000',
+    '0.0.0.0:5000',                    # some browsers reach the bind address
+    'nas:5000', 'translator',          # single-label (Docker service, LAN host)
+    'nas.lan:5000', 'mybox.local', 'pc.home.arpa', 'host.docker.internal:5000',
+    'box.tail1234.ts.net',
+]
+
+# What a DNS-rebinding page sends: its own public domain name.
+PUBLIC_HOSTS = [
+    'evil.example.com', 'evil.example.com:5000', 'translate.example.com',
+    'attacker.io:5000', '8.8.8.8:5000', '[2001:4860:4860::8888]:5000',
+    'localhost.evil.com', '192.168.1.20.evil.com', 'nas.lan.evil.com',
+]
+
+
 @pytest.mark.parametrize('path', ['/', SOCKETIO_HANDSHAKE])
-@pytest.mark.parametrize('host', ['evil.example.com', '192.168.1.20:5000', 'localhost:5000'])
-def test_wildcard_bind_without_allowed_hosts_allows_any_host(path, host):
+@pytest.mark.parametrize('host', LOCAL_NETWORK_HOSTS)
+def test_wildcard_bind_without_allowed_hosts_accepts_local_network_names(path, host):
     app = _make_app('0.0.0.0')
     assert _get(app, path, host).status_code == 200
+
+
+@pytest.mark.parametrize('path', ['/', SOCKETIO_HANDSHAKE])
+@pytest.mark.parametrize('host', PUBLIC_HOSTS)
+def test_wildcard_bind_without_allowed_hosts_rejects_public_names(path, host):
+    app = _make_app('0.0.0.0')
+    assert _get(app, path, host).status_code == 403
+
+
+@pytest.mark.parametrize('host', [None, '', 'bad host', '::1', 'a@b'])
+def test_wildcard_bind_rejects_missing_or_malformed_host(host):
+    environ = {} if host is None else {'HTTP_HOST': host}
+    guard = _make_app('0.0.0.0').wsgi_app
+    assert guard.is_allowed(environ.get('HTTP_HOST')) is False
+
+
+@pytest.mark.parametrize('bind', ['0.0.0.0', '::', '192.168.1.20'])
+def test_any_non_loopback_bind_uses_local_network_mode(bind):
+    app = _make_app(bind)
+    assert _get(app, '/', '192.168.1.20:5000').status_code == 200
+    assert _get(app, '/', 'evil.example.com').status_code == 403
+
+
+def test_reverse_proxy_public_name_needs_allowed_hosts():
+    assert _get(_make_app('0.0.0.0'), '/', 'translate.example.com').status_code == 403
+    app = _make_app('0.0.0.0', 'translate.example.com')
+    assert _get(app, '/', 'translate.example.com').status_code == 200
 
 
 @pytest.mark.parametrize('path', ['/', SOCKETIO_HANDSHAKE])

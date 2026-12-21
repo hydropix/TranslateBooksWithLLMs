@@ -378,7 +378,7 @@ See [docs/STYLE_EXTRACTION.md](STYLE_EXTRACTION.md) for the full guide.
 
 ### "Forbidden: the Host header of this request is not allowed" (HTTP 403)
 
-**Cause**: DNS-rebinding protection. With `HOST=127.0.0.1` (the default) the server only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`. A reverse proxy, a custom local domain or a hosts-file alias sends another name. The server log shows the rejected `Host`.
+**Cause**: DNS-rebinding protection. With `HOST=127.0.0.1` (the default) the server only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]`. With `HOST=0.0.0.0` (Docker, LAN access) it also answers private addresses and local-network names (`nas`, `*.local`, `*.lan`, ...), but not a public domain name. A reverse proxy with a public name, a custom domain or a hosts-file alias sends another name. The server log shows the rejected `Host`.
 
 **Solution**: add that name to `ALLOWED_HOSTS` in `.env` (comma-separated, optional port), for example `ALLOWED_HOSTS=translate.example.com`, then restart. If `ALLOWED_HOSTS` is set together with `HOST=0.0.0.0`, LAN clients must use one of the listed names too.
 

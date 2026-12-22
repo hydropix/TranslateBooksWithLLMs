@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "中",
   "reasoning_effort_high": "高",
   "reasoning_effort_warning": "推理很少能提升翻译质量，甚至可能使其变差：模型可能会改写原文、漏译或破坏格式。推理 token 按输出计费，因此成本和翻译耗时可能成倍增加。除非你已在自己的书上对比过两种方式，否则请保持关闭。",
-  "reasoning_effort_help": "适用于支持推理的 OpenRouter 模型，以及 OpenAI GPT-5.5 或更高版本。“关闭”会在模型允许时关闭推理；始终进行推理的模型将使用其最低级别。",
+  "reasoning_effort_help": "适用于支持推理的 OpenRouter 模型、OpenAI GPT-5.5 或更高版本，以及您自己网络中的 OpenAI 兼容服务器（如 LM Studio）。“关闭”会在模型允许时关闭推理；始终进行推理的模型将使用其最低级别。",
 
   "translation_options": "翻译选项",
   "post_processing": "后处理",

@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "Medio",
   "reasoning_effort_high": "Alto",
   "reasoning_effort_warning": "El razonamiento rara vez mejora la traducción y puede empeorarla: el modelo puede parafrasear, omitir texto o romper el formato. Los tokens de razonamiento se facturan como salida, así que el coste y el tiempo de traducción pueden multiplicarse varias veces. Déjalo desactivado salvo que hayas comparado ambos con tu propio libro.",
-  "reasoning_effort_help": "Se aplica a los modelos de OpenRouter que admiten razonamiento y a OpenAI GPT-5.5 o posterior. «Desactivado» apaga el razonamiento cuando el modelo lo permite; los modelos que siempre razonan usan su nivel más bajo.",
+  "reasoning_effort_help": "Se aplica a los modelos de OpenRouter que admiten razonamiento, a OpenAI GPT-5.5 o posterior y a los servidores compatibles con OpenAI de tu propia red, como LM Studio. «Desactivado» apaga el razonamiento cuando el modelo lo permite; los modelos que siempre razonan usan su nivel más bajo.",
 
   "translation_options": "Opciones de traducción",
   "post_processing": "Post-procesamiento",

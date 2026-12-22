@@ -28,7 +28,7 @@ from typing import Any, Callable, Optional
 from src.config import TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
 
 from .llm import ContextOverflowError, RepetitionLoopError
-from .llm.base import LLMResponse
+from .llm.base import LLMResponse, empty_answer_cause
 from .llm.utils.extraction import TranslationExtractor, contains_thinking_tag
 
 
@@ -435,12 +435,9 @@ async def request_chunk(
 
         raw = response.content
         if not raw or not raw.strip():
-            # Almost always a refusal or a provider-side moderation block, not
-            # a truncation: a larger context would not help.
             _log(log_callback, labels.empty,
-                 f"⚠️ {labels.noun} returned an empty response. This usually means the "
-                 f"model refused or filtered this chunk (sensitive/policy-flagged content "
-                 f"or provider-side moderation). {labels.on_failure}")
+                 f"⚠️ {labels.noun} returned an empty response. "
+                 f"{empty_answer_cause(response)} {labels.on_failure}")
             return ChunkOutcome(ChunkStatus.EMPTY, response=response, detail="empty response")
 
         if (context_manager is not None and getattr(response, "was_truncated", False)

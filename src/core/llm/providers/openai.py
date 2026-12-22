@@ -8,15 +8,28 @@ adds endpoint normalisation, the local-server thinking switches and context
 size detection.
 """
 
+import ipaddress
+import logging
+import re
 from typing import Any, Callable, Dict, List, Optional, Union
+from urllib.parse import urlsplit
 
 from src.config import OLLAMA_NUM_CTX
 
 from ..base import LLMRequest
-from ..exceptions import LLMClientConfigError
+from ..exceptions import LLMClientConfigError, ProviderError
 from ..policy import RetryPolicy
 from ..utils.context_detection import ContextDetector
 from .openai_chat import OpenAIChatProvider
+
+# How servers name the parameter when they reject it. Older Ollama versions
+# answer "invalid reasoning value: 'none'" without the parameter's name.
+_REASONING_REJECTION_RE = re.compile(r"reasoning[ _]?(?:effort|value)", re.IGNORECASE)
+
+# Same private names and shared range (Tailscale) as the web UI's endpoint rules.
+_PRIVATE_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".intranet",
+                     ".corp", ".private", ".ts.net")
+_SHARED_ADDRESS_SPACE = ipaddress.ip_network("100.64.0.0/10")
 
 
 class OpenAICompatibleProvider(OpenAIChatProvider):
@@ -54,6 +67,27 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
         endpoint = self.api_endpoint or ""
         return "localhost" in endpoint or "127.0.0.1" in endpoint
 
+    def _is_self_hosted_endpoint(self) -> bool:
+        """Check if the endpoint is on this machine or on the private network."""
+        try:
+            host = (urlsplit(self.api_endpoint or "").hostname or "").rstrip(".")
+        except ValueError:
+            return False
+        if not host:
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            # A name without a dot (localhost, a Docker service) is never public.
+            return "." not in host or host.endswith(_PRIVATE_SUFFIXES)
+        return (address.is_loopback or address.is_private
+                or (address.version == 4 and address in _SHARED_ADDRESS_SPACE))
+
+    def _opted_in_reasoning_effort(self) -> str:
+        """The reasoning level the user asked for, "" when reasoning is Off."""
+        effort = (self.effective_reasoning_effort() or "").strip().lower()
+        return "" if effort == "none" else effort
+
     @staticmethod
     def _normalize_endpoint(endpoint: str) -> str:
         """
@@ -77,16 +111,58 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
         return request.context_window or self.context_window or 0
 
     async def _fixed_params(self, request: LLMRequest) -> Dict[str, Any]:
-        # Thinking-disable switches only for local servers (llama.cpp, vLLM,
+        # Thinking switches only for local servers (llama.cpp, vLLM,
         # LM Studio); the official API and cloud gateways (NIM) reject them.
         # No top-level "thinking" key: strict servers such as Unsloth Studio
         # validate it as an object and reject a boolean with HTTP 400 (#339).
         if not self._is_official_openai_endpoint() and self._is_local_endpoint():
+            thinking = bool(self._opted_in_reasoning_effort())
             return {
-                "enable_thinking": False,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "enable_thinking": thinking,
+                "chat_template_kwargs": {"enable_thinking": thinking},
             }
         return {}
+
+    def _sends_local_reasoning_effort(self) -> bool:
+        """Whether ``reasoning_effort`` is added for a self-hosted model.
+
+        LM Studio ignores the ``enable_thinking`` switches and only obeys
+        ``reasoning_effort``. OpenAI's own reasoning models (behind a local
+        gateway) are already handled by the base class.
+        """
+        return (self._is_self_hosted_endpoint()
+                and not self.model.startswith(self.REASONING_MODELS))
+
+    async def _optional_params(self, request: LLMRequest) -> Dict[str, Any]:
+        params = await super()._optional_params(request)
+        if self._sends_local_reasoning_effort():
+            params["reasoning_effort"] = self._opted_in_reasoning_effort() or "none"
+        return params
+
+    async def _retry_without_optional_params(self, error: ProviderError,
+                                             request: LLMRequest) -> bool:
+        """Drop ``reasoning_effort`` alone when a self-hosted server rejects it.
+
+        It is dropped rather than stepped down to "minimal" or "low": on a
+        server without an Off level those would turn reasoning on. It has its
+        own retry, so the other optional parameters keep theirs.
+        """
+        optional = request.state.get("optional") or {}
+        if "reasoning_effort" in optional and self._sends_local_reasoning_effort():
+            text = f"{error.message} {error.body}"
+            named = bool(_REASONING_REJECTION_RE.search(text))
+            unnamed = (error.status_code in (400, 422)
+                       and not any(name in text for name in optional))
+            if (named and error.status_code in (400, 422, 500)) or unnamed:
+                if named:
+                    self._rejected_optional.setdefault(request.model, set()).add("reasoning_effort")
+                self._log("llm_params_rejected",
+                          f"⚠️ [{self.display_name}] HTTP {error.status_code} for '{request.model}'; "
+                          f"retrying without reasoning_effort", level=logging.INFO)
+                request.state["optional"] = {
+                    k: v for k, v in optional.items() if k != "reasoning_effort"}
+                return True
+        return await super()._retry_without_optional_params(error, request)
 
     async def get_model_context_size(self) -> int:
         """Query server to get model's context size using ContextDetector."""

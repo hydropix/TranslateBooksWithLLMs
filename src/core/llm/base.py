@@ -89,6 +89,7 @@ class LLMResponse:
     output_truncated: bool = False  # True if the provider says generation hit the output token limit
     cost: Optional[float] = None  # Billed USD cost, when the provider reports one
     cost_estimated: bool = False  # True when `cost` comes from a fallback rate
+    has_reasoning: bool = False  # True if the provider returned reasoning apart from `content`
 
 
 def is_output_limit_finish(finish_reason: Optional[str]) -> bool:
@@ -100,6 +101,28 @@ def is_output_limit_finish(finish_reason: Optional[str]) -> bool:
     return str(finish_reason or "").strip().lower() in {
         "length", "max_tokens", "max_output_tokens",
     }
+
+
+def empty_answer_cause(response: Any) -> str:
+    """Why ``response`` holds no text, as a sentence for the log."""
+    finish = str(getattr(response, "finish_reason", None) or "").strip().lower()
+    has_reasoning = getattr(response, "has_reasoning", False) is True
+    tokens = getattr(response, "completion_tokens", 0)
+    if finish not in {"content_filter", "safety", "recitation"}:
+        advice = ("Turn reasoning off for this model, give it a larger context, "
+                  "or lower the chunk size.")
+        limit_hit = (getattr(response, "output_truncated", False) is True
+                     or getattr(response, "was_truncated", False) is True)
+        if has_reasoning and limit_hit:
+            return (f"The model spent its whole output limit on reasoning "
+                    f"({tokens} tokens) and never wrote the answer. {advice}")
+        if has_reasoning:
+            return f"The model only produced reasoning and never wrote the answer. {advice}"
+        if limit_hit:
+            return (f"The model hit its output limit ({tokens} tokens) before "
+                    f"writing any text, most likely because of hidden reasoning. {advice}")
+    return ("This usually means the model refused or filtered this chunk "
+            "(sensitive/policy-flagged content or provider-side moderation).")
 
 
 @dataclass
@@ -519,8 +542,8 @@ class LLMProvider(ABC):
         if not (response.content or "").strip():
             self._logger.warning(
                       f"⚠️ [{self.display_name}] empty response from '{request.model}' "
-                      f"({response.prompt_tokens}+{response.completion_tokens} tokens): the "
-                      f"model likely refused or filtered this chunk.")
+                      f"({response.prompt_tokens}+{response.completion_tokens} tokens). "
+                      f"{empty_answer_cause(response)}")
         if response.prompt_tokens or response.completion_tokens or response.cost is not None:
             cost = response.cost if response.cost is not None else 0.0
             self._cost_tracker.record(

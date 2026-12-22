@@ -210,12 +210,16 @@ class OpenAIChatProvider(LLMProvider):
             )
         choice = choices[0] or {}
         # A present-but-null "content" must still give a string downstream.
-        content = (choice.get("message") or {}).get("content") or ""
+        message = choice.get("message") or {}
+        content = message.get("content") or ""
         finish_reason = choice.get("finish_reason")
 
         usage = data.get("usage") or {}
         prompt_tokens = usage.get("prompt_tokens") or 0
         completion_tokens = usage.get("completion_tokens") or 0
+        details = usage.get("completion_tokens_details") or {}
+        has_reasoning = bool(message.get("reasoning_content") or message.get("reasoning")
+                             or details.get("reasoning_tokens"))
         cost, estimated = self._parse_cost(usage, prompt_tokens, completion_tokens)
         self._inspect_usage(usage, request)
 
@@ -230,6 +234,7 @@ class OpenAIChatProvider(LLMProvider):
             output_truncated=is_output_limit_finish(finish_reason),
             cost=cost,
             cost_estimated=estimated,
+            has_reasoning=has_reasoning,
         )
 
     def _inspect_usage(self, usage: Dict[str, Any], request: LLMRequest) -> None:

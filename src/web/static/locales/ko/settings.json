@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "보통",
   "reasoning_effort_high": "높음",
   "reasoning_effort_warning": "추론은 번역을 개선하는 경우가 드물고 오히려 품질을 떨어뜨릴 수 있습니다. 모델이 의역하거나 텍스트를 누락하거나 서식을 깨뜨릴 수 있습니다. 추론 토큰은 출력으로 과금되므로 비용과 번역 시간이 몇 배로 늘어날 수 있습니다. 직접 책으로 둘을 비교해 보지 않았다면 끔으로 두세요.",
-  "reasoning_effort_help": "추론을 지원하는 OpenRouter 모델과 OpenAI GPT-5.5 이상에 적용됩니다. '끔'은 모델이 허용하는 경우 추론을 끄며, 항상 추론하는 모델은 가장 낮은 단계를 사용합니다.",
+  "reasoning_effort_help": "추론을 지원하는 OpenRouter 모델, OpenAI GPT-5.5 이상, 그리고 LM Studio처럼 내 네트워크에 있는 OpenAI 호환 서버에 적용됩니다. '끔'은 모델이 허용하는 경우 추론을 끄며, 항상 추론하는 모델은 가장 낮은 단계를 사용합니다.",
 
   "translation_options": "번역 옵션",
   "post_processing": "후처리",

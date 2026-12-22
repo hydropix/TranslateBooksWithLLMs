@@ -66,6 +66,14 @@ TBL supports local and hosted endpoints that implement the OpenAI Chat Completio
 | vLLM | `http://localhost:8000/v1/chat/completions` |
 | LocalAI | `http://localhost:8080/v1/chat/completions` |
 
+### Reasoning on local servers
+
+For a server on your own machine or private network, TBL asks for reasoning to be off by sending
+`reasoning_effort: "none"`. LM Studio needs this for models such as Gemma 4, which otherwise can spend
+thousands of tokens thinking and return an empty answer. If the server rejects the parameter, TBL sends the
+request again without it. Set `REASONING_EFFORT` (see [Reasoning](#reasoning)) to `low`, `medium` or
+`high` to turn reasoning on instead.
+
 ### CLI Examples
 
 ```bash

@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "中",
   "reasoning_effort_high": "高",
   "reasoning_effort_warning": "推論が翻訳の品質を高めることはまれで、むしろ悪化させることがあります。モデルが言い換えたり、文章を省略したり、書式を崩したりする可能性があります。推論トークンは出力として課金されるため、コストと翻訳時間が数倍に増えることがあります。ご自身の本で両方を比較した場合を除き、オフのままにしてください。",
-  "reasoning_effort_help": "推論に対応する OpenRouter のモデルと、OpenAI GPT-5.5 以降に適用されます。「オフ」はモデルが許す場合に推論を無効にします。常に推論するモデルは最低レベルを使用します。",
+  "reasoning_effort_help": "推論に対応する OpenRouter のモデル、OpenAI GPT-5.5 以降、および LM Studio など自分のネットワーク上の OpenAI 互換サーバーに適用されます。「オフ」はモデルが許す場合に推論を無効にします。常に推論するモデルは最低レベルを使用します。",
 
   "translation_options": "翻訳オプション",
   "post_processing": "後処理",

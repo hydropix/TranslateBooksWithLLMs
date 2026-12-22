@@ -352,7 +352,8 @@ else:
 TEMPERATURE = float(os.getenv('TEMPERATURE', '0.3'))
 
 # REASONING_EFFORT (loaded by _apply_reloadable_env_settings, None when empty):
-# opt-in reasoning level for OpenRouter reasoning models and OpenAI GPT-5.5+.
+# opt-in reasoning level for OpenRouter reasoning models, OpenAI GPT-5.5+ and
+# self-hosted OpenAI-compatible servers.
 # Default empty = reasoning off where the model allows it, because reasoning
 # rarely helps translation and multiplies cost and time. Values from .env are
 # not restricted; only the web UI save path validates against the choices below.

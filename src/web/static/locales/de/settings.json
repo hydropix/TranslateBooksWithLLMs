@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "Mittel",
   "reasoning_effort_high": "Hoch",
   "reasoning_effort_warning": "Reasoning verbessert die Übersetzung selten und kann sie verschlechtern: Das Modell kann umschreiben, Text auslassen oder die Formatierung zerstören. Reasoning-Tokens werden als Ausgabe abgerechnet, daher können Kosten und Übersetzungsdauer um ein Mehrfaches steigen. Lassen Sie es ausgeschaltet, es sei denn, Sie haben beides an Ihrem eigenen Buch verglichen.",
-  "reasoning_effort_help": "Gilt für OpenRouter-Modelle mit Reasoning-Unterstützung und für OpenAI GPT-5.5 oder neuer. „Aus“ schaltet Reasoning ab, wo das Modell es erlaubt; Modelle, die immer Reasoning nutzen, verwenden ihre niedrigste Stufe.",
+  "reasoning_effort_help": "Gilt für OpenRouter-Modelle mit Reasoning-Unterstützung, für OpenAI GPT-5.5 oder neuer und für OpenAI-kompatible Server im eigenen Netzwerk wie LM Studio. „Aus“ schaltet Reasoning ab, wo das Modell es erlaubt; Modelle, die immer Reasoning nutzen, verwenden ihre niedrigste Stufe.",
 
   "translation_options": "Übersetzungsoptionen",
   "post_processing": "Nachbearbeitung",

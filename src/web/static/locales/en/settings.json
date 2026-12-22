@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "Medium",
   "reasoning_effort_high": "High",
   "reasoning_effort_warning": "Reasoning rarely improves translation and can make it worse: the model may paraphrase, drop text or break formatting. Reasoning tokens are billed as output, so cost and translation time can grow several times over. Leave it Off unless you have compared both on your own book.",
-  "reasoning_effort_help": "Applies to OpenRouter models that support reasoning, and to OpenAI GPT-5.5 or later. Off turns reasoning off where the model allows it; models that always reason use their lowest level.",
+  "reasoning_effort_help": "Applies to OpenRouter models that support reasoning, to OpenAI GPT-5.5 or later, and to OpenAI-compatible servers on your own network such as LM Studio. Off turns reasoning off where the model allows it; models that always reason use their lowest level.",
 
   "translation_options": "Translation Options",
   "post_processing": "Post-Processing",

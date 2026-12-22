@@ -469,7 +469,8 @@ class OllamaProvider(LLMProvider):
             context_limit=context_window,
             was_truncated=was_truncated,
             finish_reason=done_reason,
-            output_truncated=is_output_limit_finish(done_reason)
+            output_truncated=is_output_limit_finish(done_reason),
+            has_reasoning=bool(thinking),
         )
 
     async def get_model_context_size(self) -> int:

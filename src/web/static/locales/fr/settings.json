@@ -60,7 +60,7 @@
   "reasoning_effort_medium": "Moyen",
   "reasoning_effort_high": "Élevé",
   "reasoning_effort_warning": "Le raisonnement améliore rarement la traduction et peut la dégrader : le modèle risque de paraphraser, d'omettre du texte ou de casser la mise en forme. Les jetons de raisonnement sont facturés comme des jetons de sortie, si bien que le coût et la durée de traduction peuvent être multipliés plusieurs fois. Laissez-le désactivé, sauf si vous avez comparé les deux sur votre propre livre.",
-  "reasoning_effort_help": "S'applique aux modèles OpenRouter qui prennent en charge le raisonnement et à OpenAI GPT-5.5 ou ultérieur. « Désactivé » coupe le raisonnement lorsque le modèle le permet ; les modèles qui raisonnent toujours utilisent leur niveau le plus bas.",
+  "reasoning_effort_help": "S'applique aux modèles OpenRouter qui prennent en charge le raisonnement, à OpenAI GPT-5.5 ou ultérieur et aux serveurs compatibles OpenAI de votre réseau, comme LM Studio. « Désactivé » coupe le raisonnement lorsque le modèle le permet ; les modèles qui raisonnent toujours utilisent leur niveau le plus bas.",
 
   "translation_options": "Options de traduction",
   "post_processing": "Post-traitement",

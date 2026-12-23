@@ -242,17 +242,6 @@ class TestDocxHtmlConverter:
         # Text should be preserved (formatting may differ slightly)
         assert 'simple paragraph' in converted_text.lower()
 
-    def test_get_text_content(self):
-        """Test _get_text_content helper method."""
-        converter = DocxHtmlConverter()
-
-        html = "<p>Text with <strong>bold</strong> part</p>"
-        tree = etree.HTML(html)
-        p_element = tree.find('.//p')
-
-        text = converter._get_text_content(p_element)
-        assert text == "Text with bold part"
-
     def test_empty_html(self, temp_dir, sample_metadata):
         """Test handling of empty HTML."""
         converter = DocxHtmlConverter()

@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ システムは初期化中です。お待ちください...",
 
   "starting_translation_log": "▶️ 翻訳を開始しています: {{name}} ({{type}})",
+  "already_submitted": "{{name}} は別のタブからすでに送信されているため、二重には翻訳されません。もう一度翻訳するには、リストに追加し直してください。",
   "submitted_log": "⏳ {{name}} の翻訳を送信しました...",
   "init_error_log": "❌ {{name}} の翻訳開始時にエラーが発生しました: {{error}}",
   "init_error_msg": "{{name}} の開始時にエラーが発生しました: {{error}}",

@@ -113,6 +113,9 @@ function getTranslationConfig(file) {
         deepseek_api_key: provider === 'deepseek' ? ApiKeyUtils.getValue('deepseekApiKey') : '',
         poe_api_key: provider === 'poe' ? ApiKeyUtils.getValue('poeApiKey') : '',
         nim_api_key: provider === 'nim' ? ApiKeyUtils.getValue('nimApiKey') : '',
+        // Every open tab shares the saved queue and may submit its next file:
+        // the server starts one job per queue entry.
+        skip_if_submitted: true,
         input_filename: file.name,
         output_filename: resolvedOutputFilename,
         file_type: file.fileType,
@@ -406,6 +409,16 @@ export const BatchController = {
 
             const event = new CustomEvent('translationStarted', { detail: { file: fileToTranslate, translationId: data.translation_id } });
             window.dispatchEvent(event);
+
+            if (data.already_submitted) {
+                // Another tab was first: follow its job. It may even be over,
+                // and its last event will not come again.
+                const text = t('translation:already_submitted', { name: fileToTranslate.name });
+                MessageLogger.addLog(text, { fileName: fileToTranslate.name });
+                await TranslationTracker.resyncCurrentJob();
+                const followed = StateManager.getState('translation.currentJob')?.translationId;
+                if (followed !== data.translation_id) MessageLogger.showMessage(text, 'info');
+            }
 
         } catch (error) {
             const errorText = describeApiError(error);

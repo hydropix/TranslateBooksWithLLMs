@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ Système en cours d'initialisation, veuillez patienter...",
 
   "starting_translation_log": "▶️ Démarrage de la traduction pour : {{name}} ({{type}})",
+  "already_submitted": "{{name}} a déjà été envoyé depuis un autre onglet : il n'est pas traduit une seconde fois. Pour le retraduire, ajoutez-le de nouveau à la liste.",
   "submitted_log": "⏳ Traduction soumise pour {{name}}...",
   "init_error_log": "❌ Erreur lors du lancement de la traduction pour {{name}} : {{error}}",
   "init_error_msg": "Erreur au démarrage de {{name}} : {{error}}",

@@ -91,7 +91,12 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
 
     @bp.route('/api/translate', methods=['POST'])
     def start_translation_request():
-        """Start a new translation job"""
+        """Start a new translation job.
+
+        With ``skip_if_submitted`` (sent by the web queue), a queue entry that
+        already has a job gets that job back (``already_submitted``) instead of
+        a second, billed run: every open tab may submit the next file.
+        """
         data = request.get_json(silent=True)
         try:
             job = JobConfig.from_web_request(data, output_dir=output_dir, uploads_dir=uploads_dir)
@@ -102,8 +107,23 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         # The registry holds the persisted (secret-free) form; the worker gets
         # the JobConfig, whose credentials only live in memory.
         config = job.to_persisted()
-        state_manager.create_translation(translation_id, config)
-        start_translation_job(translation_id, job)
+        if data.get('skip_if_submitted') is True:
+            existing_id = state_manager.create_translation_once(translation_id, config)
+            if existing_id is not None:
+                return jsonify({
+                    "translation_id": existing_id,
+                    "message": "This queue entry was already submitted.",
+                    "already_submitted": True,
+                })
+            try:
+                start_translation_job(translation_id, job)
+            except Exception:
+                # Nothing runs: the entry must stay free for another try.
+                state_manager.discard_translation(translation_id)
+                raise
+        else:
+            state_manager.create_translation(translation_id, config)
+            start_translation_job(translation_id, job)
 
         return jsonify({
             "translation_id": translation_id,

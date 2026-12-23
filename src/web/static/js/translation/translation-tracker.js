@@ -100,11 +100,13 @@ export const TranslationTracker = {
      */
     setQueueJob(translationId) {
         if (this._queueJobId === translationId) return;
+        const previousId = this._queueJobId;
         this._queueJobId = translationId;
         try {
             if (translationId) {
                 localStorage.setItem(QUEUE_JOB_STORAGE_KEY, translationId);
-            } else {
+            } else if (localStorage.getItem(QUEUE_JOB_STORAGE_KEY) === previousId) {
+                // Otherwise another tab already went on with the queue.
                 localStorage.removeItem(QUEUE_JOB_STORAGE_KEY);
             }
         } catch (error) {
@@ -1061,9 +1063,8 @@ export const TranslationTracker = {
         DomHelpers.setDisabled('translateBtn', filesToProcess.length === 0 || !StatusManager.isConnected());
         DomHelpers.setText('translateBtn', t('translation:start_batch_with_icon'));
 
-        if (filesToProcess.length === 0) {
-            DomHelpers.hide('progressSection');
-        }
+        // Nothing runs any more, even with files still waiting.
+        DomHelpers.hide('progressSection');
 
         this.updateActiveTranslationsState();
 

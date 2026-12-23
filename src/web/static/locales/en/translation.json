@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ System still initializing, please wait...",
 
   "starting_translation_log": "▶️ Starting translation for: {{name}} ({{type}})",
+  "already_submitted": "{{name}} was already sent from another tab: it is not translated a second time. To translate it again, add it to the list again.",
   "submitted_log": "⏳ Translation submitted for {{name}}...",
   "init_error_log": "❌ Error initiating translation for {{name}}: {{error}}",
   "init_error_msg": "Error starting {{name}}: {{error}}",

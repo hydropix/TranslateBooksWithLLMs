@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ 系统仍在初始化，请稍候...",
 
   "starting_translation_log": "▶️ 开始翻译：{{name}}（{{type}}）",
+  "already_submitted": "{{name}} 已从另一个标签页提交，不会重复翻译。如需重新翻译，请再次将其添加到列表。",
   "submitted_log": "⏳ 已提交 {{name}} 的翻译...",
   "init_error_log": "❌ 启动 {{name}} 翻译时出错：{{error}}",
   "init_error_msg": "启动 {{name}} 出错：{{error}}",

@@ -43,6 +43,15 @@ FINISHED_JOB_TTL_SECONDS = 6 * 3600
 MAX_FINISHED_JOBS = 200
 
 
+# What a queue entry asks for: same file and same values mean the same work.
+_REQUESTED_WORK_FIELDS = ('source_language', 'target_language', 'refine_only',
+                          'refine_after', 'term_fix')
+
+
+def _requested_work(config: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: config.get(k) for k in _REQUESTED_WORK_FIELDS}
+
+
 def _elapsed(status: Optional[str], stats: Dict[str, Any]) -> Optional[float]:
     """Live elapsed time for an active job, the stored one for a finished job."""
     start = stats.get('start_time')
@@ -177,6 +186,42 @@ class TranslationStateManager:
                 'output_filepath': None
             }
     
+    def create_translation_once(self, translation_id: str, config: Dict[str, Any]) -> Optional[str]:
+        """Create the entry unless the same queue entry was already submitted.
+
+        Two browser tabs share one saved queue and can both submit its next
+        file. An upload has a unique path, so the path identifies the queue
+        entry. While a job on it is unfinished, any second submission is a
+        duplicate; afterwards, only one asking for the same work is.
+
+        Returns the id of the job that already covers the request, or None
+        when the entry was created.
+        """
+        path = config.get('file_path')
+        requested = _requested_work(config)
+        with self._lock:
+            if path:
+                same_work = None
+                for tid, data in self._translations.items():
+                    other = data.get('config') or {}
+                    if other.get('file_path') != path:
+                        continue
+                    if not self._is_finished(data):
+                        return tid
+                    # The worker may rewrite the config (detected language...).
+                    if (data.get('requested_work') or _requested_work(other)) == requested:
+                        same_work = tid
+                if same_work is not None:
+                    return same_work
+            self.create_translation(translation_id, config)
+            self._translations[translation_id]['requested_work'] = requested
+            return None
+
+    def discard_translation(self, translation_id: str) -> None:
+        """Forget an entry whose worker could not be started."""
+        with self._lock:
+            self._translations.pop(translation_id, None)
+
     def update_translation(self, translation_id: str, updates: Dict[str, Any]) -> bool:
         """Update translation state safely"""
         with self._lock:

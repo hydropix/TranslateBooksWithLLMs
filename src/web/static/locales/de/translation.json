@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ System initialisiert noch, bitte warten...",
 
   "starting_translation_log": "▶️ Übersetzung wird gestartet für: {{name}} ({{type}})",
+  "already_submitted": "{{name}} wurde bereits aus einem anderen Tab gesendet und wird nicht ein zweites Mal übersetzt. Um die Datei erneut zu übersetzen, fügen Sie sie noch einmal zur Liste hinzu.",
   "submitted_log": "⏳ Übersetzung für {{name}} eingereicht...",
   "init_error_log": "❌ Fehler beim Starten der Übersetzung für {{name}}: {{error}}",
   "init_error_msg": "Fehler beim Starten von {{name}}: {{error}}",

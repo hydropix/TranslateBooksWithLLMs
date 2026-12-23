@@ -25,6 +25,7 @@ class FakeElement {
     get childElementCount() { return this.children.length; }
     get firstElementChild() { return this.children[0] || null; }
     appendChild(child) { this.children.push(child); return child; }
+    insertAdjacentHTML() {}
     remove() {}
     setAttribute(name, value) { this[name] = value; }
     getAttribute(name) { return this[name] ?? null; }

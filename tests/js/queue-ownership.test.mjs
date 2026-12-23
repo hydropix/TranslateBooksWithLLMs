@@ -118,6 +118,24 @@ test('a queue the user stopped waits for Start', async () => {
     assert.deepEqual(started, ['a.txt']);
 });
 
+test('an interruption hides the progress panel although files are waiting', async () => {
+    await launchTwoFiles();
+    assert.equal(byId('progressSection').classList.contains('hidden'), false);
+    await finish('own-1', 'interrupted');
+    assert.equal(byId('progressSection').classList.contains('hidden'), true);
+    await BatchController.startBatchTranslation();
+    await settle();
+    assert.equal(byId('progressSection').classList.contains('hidden'), false);
+});
+
+test('leaving the queue keeps the mark of a tab that went on with it', async () => {
+    TranslationTracker.setQueueJob('first');
+    localStorage.setItem('tbl_queue_job_v1', 'second');
+    TranslationTracker.setQueueJob(null);
+    assert.equal(localStorage.getItem('tbl_queue_job_v1'), 'second');
+    localStorage.removeItem('tbl_queue_job_v1');
+});
+
 // After a restart the server lists no active job and answers 'paused' for the
 // one it restored from its checkpoint.
 const { LifecycleManager } = await module('utils/lifecycle-manager.js');

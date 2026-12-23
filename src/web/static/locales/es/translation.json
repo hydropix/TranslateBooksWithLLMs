@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ El sistema aún se está iniciando, espera un momento...",
 
   "starting_translation_log": "▶️ Iniciando traducción de: {{name}} ({{type}})",
+  "already_submitted": "{{name}} ya se envió desde otra pestaña: no se traduce por segunda vez. Para volver a traducirlo, añádalo de nuevo a la lista.",
   "submitted_log": "⏳ Traducción enviada para {{name}}...",
   "init_error_log": "❌ Error al iniciar la traducción de {{name}}: {{error}}",
   "init_error_msg": "Error al iniciar {{name}}: {{error}}",

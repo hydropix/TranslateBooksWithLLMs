@@ -75,6 +75,7 @@
   "system_initializing": "⚠️ 시스템 초기화 중입니다. 잠시 기다려 주세요...",
 
   "starting_translation_log": "▶️ 번역 시작: {{name}} ({{type}})",
+  "already_submitted": "{{name}}은(는) 이미 다른 탭에서 전송되어 두 번 번역되지 않습니다. 다시 번역하려면 목록에 다시 추가하세요.",
   "submitted_log": "⏳ {{name}} 번역이 제출되었습니다...",
   "init_error_log": "❌ {{name}} 번역 시작 오류: {{error}}",
   "init_error_msg": "{{name}} 시작 오류: {{error}}",

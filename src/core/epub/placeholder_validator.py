@@ -14,7 +14,8 @@ _VOID_TAGS = frozenset({
     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
     'meta', 'param', 'source', 'track', 'wbr',
 })
-_TAG_RE = re.compile(r'<[^>]+>')
+# Comments first: the tags they quote are not part of the structure.
+_TAG_RE = re.compile(r'<!--.*?-->|<[^>]+>', re.DOTALL)
 _TAG_NAME_RE = re.compile(r'^<\s*(/?)\s*([A-Za-z][\w:.-]*)')
 
 

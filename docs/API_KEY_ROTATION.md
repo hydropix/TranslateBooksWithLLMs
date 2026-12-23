@@ -88,7 +88,7 @@ The failed request is retried with a fresh key in the same iteration of the retr
 
 ### When all keys are throttled
 
-If every key in the pool is currently throttled, the system falls back to the original behavior: it sleeps until the earliest key becomes available, then resumes. If the maximum retry attempts are exhausted (configured via `MAX_TRANSLATION_ATTEMPTS`, default 3), it raises a `RateLimitError` and the translation auto-pauses (a checkpoint is saved — you can resume later with the same command).
+If every key in the pool is currently throttled, the system falls back to the original behavior: it sleeps until the earliest key becomes available, then resumes. If the maximum retry attempts are exhausted (configured via `MAX_TRANSLATION_ATTEMPTS`, default 2), it raises a `RateLimitError` and the translation auto-pauses (a checkpoint is saved — you can resume later with the same command).
 
 ### Throttle expiry
 

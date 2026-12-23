@@ -219,6 +219,10 @@ def _apply_reloadable_env_settings(env_file_wins=False):
     if legacy and not os.getenv('OLLAMA_API_ENDPOINT', '').strip() and '/v1' not in legacy:
         g['OLLAMA_API_ENDPOINT'] = legacy
     g['API_ENDPOINT'] = os.getenv('API_ENDPOINT', g['OLLAMA_API_ENDPOINT'])
+    # The web UI checkbox starts from AUTO_PAUSE_ON_RATE_LIMIT until it is saved.
+    if not os.getenv('DISABLE_AUTO_PAUSE', '').strip():
+        auto_pause = os.getenv('AUTO_PAUSE_ON_RATE_LIMIT', 'true').strip().lower() == 'true'
+        g['DISABLE_AUTO_PAUSE'] = 'false' if auto_pause else 'true'
 
 
 _apply_reloadable_env_settings()
@@ -438,7 +442,7 @@ GEMINI_SAFETY_THRESHOLD = os.getenv('GEMINI_SAFETY_THRESHOLD', 'BLOCK_NONE')
 # When True (default): translation pauses after retries are exhausted; user resumes manually.
 # When False: translation auto-resumes from the last checkpoint after waiting `retry_after`
 # seconds (or RATE_LIMIT_AUTO_RESUME_DELAY if no Retry-After header).
-AUTO_PAUSE_ON_RATE_LIMIT = os.getenv('AUTO_PAUSE_ON_RATE_LIMIT', 'true').lower() == 'true'
+AUTO_PAUSE_ON_RATE_LIMIT = os.getenv('AUTO_PAUSE_ON_RATE_LIMIT', 'true').strip().lower() == 'true'
 RATE_LIMIT_AUTO_RESUME_DELAY = int(os.getenv('RATE_LIMIT_AUTO_RESUME_DELAY', '60'))
 
 # Adaptive context optimization settings
@@ -459,8 +463,6 @@ REPETITION_MIN_COUNT_STREAMING = int(os.getenv("REPETITION_MIN_COUNT_STREAMING",
 # Legacy settings (kept for compatibility)
 MIN_RECOMMENDED_NUM_CTX = 4096  # Minimum recommended context for chunk_size=25
 SAFETY_MARGIN = 1.1  # 10% safety margin for token estimation
-MIN_CHUNK_SIZE = int(os.getenv("MIN_CHUNK_SIZE", "5"))
-MAX_CHUNK_SIZE = int(os.getenv("MAX_CHUNK_SIZE", "100"))
 
 # Token-based chunking configuration
 # All file types use token-based chunking with tiktoken for consistent chunk sizes.
@@ -709,13 +711,6 @@ EPUB_TRANSLATE_METADATA_ENABLED = os.getenv(
 call per book translates dc:title and dc:description, and the translated title
 is propagated to every NCX docTitle (src/core/epub/metadata_translator.py).
 dc:creator is never touched."""
-
-EPUB_TOKEN_ALIGNMENT_METHOD = os.getenv('EPUB_TOKEN_ALIGNMENT_METHOD', 'proportional')
-"""
-Alignment method to use:
-- 'proportional': Simple position-based alignment (fast, no dependencies)
-- 'advanced': Future - could add ML-based alignment
-"""
 
 
 def detect_placeholder_mode(text: str) -> tuple:

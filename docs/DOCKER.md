@@ -47,7 +47,7 @@ API_ENDPOINT=http://host.docker.internal:11434/api/generate
 DEFAULT_MODEL=qwen3:14b
 LLM_PROVIDER=ollama
 PORT=5000
-OLLAMA_NUM_CTX=2048
+OLLAMA_NUM_CTX=4096
 REQUEST_TIMEOUT=900
 ```
 
@@ -127,9 +127,9 @@ Docker automatically pulls the correct architecture for your system.
 | `OPENAI_API_KEY` | OpenAI API key | - |
 | `PORT` | Web server port | `5000` |
 | `ALLOWED_HOSTS` | Comma-separated host names (optional port) accepted in the `Host` header; when set, requests under any other name get HTTP 403 (loopback names always pass). When unset with `HOST=0.0.0.0`, only local-network names and private addresses are accepted, so a reverse proxy with a public name must be listed here | - |
-| `OLLAMA_NUM_CTX` | Context window size | `2048` |
-| `REQUEST_TIMEOUT` | API timeout (seconds) | `900` |
-| `MAX_TOKENS_PER_CHUNK` | Tokens per translation chunk | `400` |
+| `OLLAMA_NUM_CTX` | Context window size | `4096` |
+| `REQUEST_TIMEOUT` | API timeout (seconds) | `300` |
+| `MAX_TOKENS_PER_CHUNK` | Tokens per translation chunk | `450` |
 | `SIGNATURE_ENABLED` | Add signature to translations | `true` |
 | `ATTRIBUTION_PAGE_ENABLED` | Append an attribution page to translated EPUBs | `true` |
 

@@ -155,7 +155,7 @@ There is no hard ceiling on `MAX_TOKENS_PER_CHUNK`. Large-context cloud models (
 **Cause**: Request taking too long.
 
 **Solutions**:
-1. Increase timeout: `REQUEST_TIMEOUT=1800` (30 min, default: 900)
+1. Increase timeout: `REQUEST_TIMEOUT=1800` (30 min, default: 300)
 2. Reduce chunk size: `MAX_TOKENS_PER_CHUNK=200`
 3. Try a smaller/faster model
 4. Try a cloud provider

@@ -83,7 +83,7 @@ OUTPUT_DIR=translated_files
 
 # === PERFORMANCE ===
 REQUEST_TIMEOUT=900
-MAX_TOKENS_PER_CHUNK=400
+MAX_TOKENS_PER_CHUNK=450
 """
             env_path.write_text(default_env, encoding='utf-8')
             print(f"[OK] Configuration file created at: {env_path}")

@@ -631,7 +631,12 @@ class JobConfig:
                 'api_key': key,
             }
             provider = provider.with_changes(**{k: v for k, v in changes.items() if v})
-        changes = {'provider': provider}
+        changes = {
+            'provider': provider,
+            # Turning the setting off after the job started still applies.
+            'auto_pause_on_rate_limit': (self.auto_pause_on_rate_limit
+                                         and _cfg().AUTO_PAUSE_ON_RATE_LIMIT),
+        }
         if 'parallel' in typed:
             changes['parallel_workers'] = args.parallel
         if 'failure_report' in typed:
@@ -745,14 +750,15 @@ class JobConfig:
                 context_window=context_window,
             ),
             context_window=context_window,
-            auto_adjust_context=True,
+            auto_adjust_context=cfg.AUTO_ADJUST_CONTEXT,
             min_chunk_size=5,
             # Snapshotted at job start so a resume chunks the same way.
             max_tokens_per_chunk=cfg.MAX_TOKENS_PER_CHUNK,
             parallel_workers=_clamp_parallel_workers(data.get('parallel_workers')),
             request_timeout=_as_int(data.get('timeout'), cfg.REQUEST_TIMEOUT, name='timeout'),
-            max_attempts=_as_int(data.get('max_attempts'), 2, name='max_attempts'),
-            retry_delay=_as_int(data.get('retry_delay'), 2, name='retry_delay'),
+            # None: MAX_TRANSLATION_ATTEMPTS / RETRY_BASE_DELAY from .env.
+            max_attempts=_as_int(data.get('max_attempts'), None, name='max_attempts'),
+            retry_delay=_as_int(data.get('retry_delay'), None, name='retry_delay'),
             prompt_options=copy.deepcopy(dict(data.get('prompt_options') or {})),
             bilingual_output=bool(data.get('bilingual_output', False)),
             tts=tts,
@@ -801,6 +807,9 @@ class JobConfig:
             operation = OP_REFINE
         else:
             operation = OP_TRANSLATE
+            if not str(args.target_lang or '').strip():
+                raise JobConfigError("No target language: add -tl LANGUAGE, "
+                                     "or set DEFAULT_TARGET_LANGUAGE in .env")
 
         needs_llm = not (operation == OP_TERM_FIX and term_fix['mode'] == 'literal')
         provider = _cli_provider(args, provider_name, needs_llm=needs_llm)
@@ -918,15 +927,16 @@ class JobConfig:
             refine_after=refine and operation == OP_TRANSLATE,
             term_fix=term_fix,
             provider=provider,
-            context_window=None,
-            auto_adjust_context=True,
+            # The adaptive context sizes itself; a fixed one is OLLAMA_NUM_CTX.
+            context_window=None if cfg.AUTO_ADJUST_CONTEXT else cfg.OLLAMA_NUM_CTX,
+            auto_adjust_context=cfg.AUTO_ADJUST_CONTEXT,
             min_chunk_size=5,
             max_tokens_per_chunk=cfg.MAX_TOKENS_PER_CHUNK,
             parallel_workers=getattr(args, 'parallel', None) or cfg.PARALLEL_TRANSLATIONS,
             prompt_options=prompt_options,
             tts=tts,
             # A rate limit pauses the job; `translate.py --resume <id>` continues it.
-            auto_pause_on_rate_limit=True,
+            auto_pause_on_rate_limit=cfg.AUTO_PAUSE_ON_RATE_LIMIT,
             failure_report=bool(getattr(args, 'failure_report', False)) or failure_report_default(),
             origin='cli',
             notices=tuple(notices),

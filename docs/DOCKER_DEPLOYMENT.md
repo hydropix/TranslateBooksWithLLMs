@@ -567,12 +567,10 @@ REQUEST_TIMEOUT=1800  # 30 minutes
 
 ### Enable Auto-adjustment
 
-Let the system optimize chunk sizes:
+Let the system grow the Ollama context window as needed:
 
 ```env
 AUTO_ADJUST_CONTEXT=true
-MIN_CHUNK_SIZE=5
-MAX_CHUNK_SIZE=100
 ```
 
 ## Data Backup and Migration

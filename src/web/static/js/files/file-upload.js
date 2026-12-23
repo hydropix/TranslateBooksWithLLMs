@@ -882,11 +882,9 @@ export const FileUpload = {
      * @param {string} operation - 'translate' or 'refine'
      */
     async addFileToQueue(file, operation = 'translate') {
-        // Get current files from state
-        const filesToProcess = StateManager.getState('files.toProcess') || [];
-
-        // Check for duplicates
-        if (filesToProcess.find(f => f.name === file.name)) {
+        const isQueued = () => (StateManager.getState('files.toProcess') || [])
+            .some(f => f.name === file.name);
+        if (isQueued()) {
             MessageLogger.showMessage(t('translation:file_duplicate', { name: file.name }), 'info');
             return;
         }
@@ -949,9 +947,14 @@ export const FileUpload = {
                 refineAfter: false
             };
 
-            // Add to state
-            const updatedFiles = [...filesToProcess, fileObject];
-            StateManager.setState('files.toProcess', updatedFiles);
+            // The list may have changed during the upload (another drop, a
+            // removed file): read it again instead of writing back an old copy.
+            if (isQueued()) {
+                MessageLogger.showMessage(t('translation:file_duplicate', { name: file.name }), 'info');
+                return;
+            }
+            StateManager.setState('files.toProcess',
+                [...(StateManager.getState('files.toProcess') || []), fileObject]);
 
             // Track this as the last uploaded file for language sync
             lastUploadedFileName = file.name;

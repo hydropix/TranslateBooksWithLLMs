@@ -15,7 +15,7 @@ from src.api import handlers
 from src.api.translation_state import TranslationStateManager
 from src.core import adapters
 from src.core.job import JobConfig, JobResult
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ProviderAccessError, RateLimitError
 from src.core.llm.provider_config import ProviderConfig
 from src.persistence.checkpoint_manager import CheckpointManager
 
@@ -294,3 +294,21 @@ async def test_end_of_run_sends_a_single_100_percent_progress_payload(web, monke
     full = [p for p in socketio.payloads()
             if set(p) == {'stats', 'translation_id'} and p['stats'].get('percent') == 100.0]
     assert len(full) == 1, len(full)
+
+
+@pytest.mark.asyncio
+async def test_refused_key_pauses_with_its_own_code(web, monkeypatch):
+    output_dir, upload, manager, state, socketio = web
+
+    async def translate_file(job, ctx):
+        raise ProviderAccessError("Poe refused the request, invalid API key", provider="poe")
+
+    monkeypatch.setattr(adapters, "translate_file", translate_file)
+    job = _job(output_dir, upload)
+    state.create_translation(TID, job.to_persisted())
+    await handlers.perform_actual_translation(TID, job, state, str(output_dir), socketio)
+
+    final = socketio.payloads()[-1]
+    assert (final['status'], final['error_code']) == ('rate_limited', 'provider_access')
+    assert "invalid API key" in final['log'] and "Rate limited" not in final['log']
+    assert [j['translation_id'] for j in manager.get_resumable_jobs()] == [TID]

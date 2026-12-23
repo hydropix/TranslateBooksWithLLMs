@@ -643,7 +643,8 @@ export const TranslationTracker = {
         const currentFile = currentJob.fileRef;
 
         if (data.log) {
-            MessageLogger.addLog(`[${currentFile.name}] ${data.log}`);
+            MessageLogger.addLog(`[${currentFile.name}] ${data.log}`,
+                { fileName: currentFile.name, level: data.log_entry?.level });
         }
 
         // Progress is now calculated from stats in ProgressManager.update()

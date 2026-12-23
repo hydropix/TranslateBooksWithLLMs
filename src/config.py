@@ -213,7 +213,12 @@ def _apply_reloadable_env_settings(env_file_wins=False):
             g[attr] = raw
     _drop_settings_holding_api_keys(g)
     _drop_settings_copying_secrets(g, env_file_wins)
-    # Legacy alias: API_ENDPOINT falls back to OLLAMA_API_ENDPOINT
+    # Either name may set the Ollama server alone (the Docker guides only set
+    # API_ENDPOINT). API_ENDPOINT may also hold an OpenAI-style ".../v1/..."
+    # URL, which is not an Ollama server.
+    legacy = os.getenv('API_ENDPOINT', '').strip()
+    if legacy and not os.getenv('OLLAMA_API_ENDPOINT', '').strip() and '/v1' not in legacy:
+        g['OLLAMA_API_ENDPOINT'] = legacy
     g['API_ENDPOINT'] = os.getenv('API_ENDPOINT', g['OLLAMA_API_ENDPOINT'])
 
 

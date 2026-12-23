@@ -159,7 +159,7 @@ DEEPSEEK_API_KEY=key1,key2,key3   # Triples your effective RPM ceiling
 ### What rotation does NOT do
 
 - **It does not parallelize requests.** Translation is still sequential — the keys are used one at a time, in turn. Parallel dispatch is a separate feature.
-- **It does not pre-validate keys.** A revoked or invalid key (HTTP 401) stays in the pool and will keep generating 401 errors until you remove it. Only HTTP 429 is treated as transient.
+- **It does not pre-validate keys.** A refused key (invalid, revoked or out of credit) is found on its first request: it is dropped for the rest of the run and the other keys carry on. When every key is refused, the job pauses with its work saved, so you can fix the key and resume. A retry-after longer than about a minute on every key also pauses the job instead of waiting inside the request.
 - **It does not persist throttle state across restarts.** If you restart TBL mid-translation, all keys are considered fresh. Most rate-limit windows are short (1 minute for RPM), so this is rarely a problem in practice. Daily quotas (RPD) reset at midnight UTC anyway.
 
 ### When rotation is skipped

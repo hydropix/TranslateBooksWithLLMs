@@ -76,7 +76,8 @@ def count_tokens(text: str) -> int:
     encoder = get_encoder()
     if encoder is None:
         return approximate_token_count(text)
-    return len(encoder.encode(text))
+    # A book may quote "<|endoftext|>": plain text here, not a control token.
+    return len(encoder.encode(text, disallowed_special=()))
 
 
 def _chunk(text: str, join_before: str) -> Dict[str, str]:
@@ -123,7 +124,7 @@ class TokenChunker:
             return 0
         if self.encoder is None:
             return approximate_token_count(text)
-        return len(self.encoder.encode(text))
+        return len(self.encoder.encode(text, disallowed_special=()))
 
     def split_into_paragraphs(self, text: str) -> List[str]:
         """

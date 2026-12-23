@@ -775,8 +775,11 @@ class JobConfig:
         glossary_id = getattr(args, 'glossary_id', None)
         if glossary_file and glossary_id is not None:
             raise JobConfigError("--glossary and --glossary-id cannot be combined")
-        if glossary_id is not None and operation != OP_TERM_FIX:
-            prompt_options['glossary_id'] = glossary_id
+        if glossary_id is not None:
+            if operation == OP_TERM_FIX:
+                notices.append("⚠️ --glossary-id ignored with --fix-terms.")
+            else:
+                prompt_options['glossary_id'] = glossary_id
         if glossary_file and operation != OP_TERM_FIX:
             try:
                 from src.core.glossary.cli_loader import load_glossary_from_file
@@ -789,7 +792,9 @@ class JobConfig:
                     prompt_options['glossary_term_metadata'] = metadata
                 notices.append(f"Glossary loaded: {len(terms)} terms from {glossary_file}")
             else:
-                notices.append(f"Glossary file {glossary_file} contained no usable entries")
+                raise JobConfigError(
+                    f"Glossary file {glossary_file} contained no usable entries"
+                )
 
         want_glossary = bool(getattr(args, 'auto_glossary', False))
         if want_glossary and glossary_id is not None:
@@ -803,13 +808,21 @@ class JobConfig:
             want_glossary = False
         if want_glossary:
             prompt_options['glossary_auto'] = True
-        if getattr(args, 'auto_style', False):
+        want_style = bool(getattr(args, 'auto_style', False))
+        if want_style and operation == OP_TERM_FIX:
+            notices.append("⚠️ --auto-style ignored with --fix-terms.")
+        elif want_style and custom_instruction:
+            notices.append("⚠️ --auto-style ignored: --custom-instruction was provided.")
+        elif want_style:
             prompt_options['style_auto'] = True
 
         tts = None
-        if getattr(args, 'tts', False) and operation != OP_TERM_FIX:
-            from src.tts.tts_config import TTSConfig
-            tts = TTSConfig.from_cli_args(args).to_dict()
+        if getattr(args, 'tts', False):
+            if operation == OP_TERM_FIX:
+                notices.append("⚠️ --tts ignored with --fix-terms.")
+            else:
+                from src.tts.tts_config import TTSConfig
+                tts = TTSConfig.from_cli_args(args).to_dict()
 
         return cls(
             operation=operation,

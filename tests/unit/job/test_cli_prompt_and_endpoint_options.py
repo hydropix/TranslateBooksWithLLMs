@@ -250,11 +250,41 @@ def test_strict_valid_selections_run_job(strict_cli, monkeypatch):
     assert "custom_instructions_snapshot" not in calls[0].prompt_options
 
 
-def test_non_strict_missing_custom_instruction_still_runs(strict_cli):
+def test_new_job_missing_custom_instruction_fails_without_strict(strict_cli, capsys):
     _tmp_path, argv, calls = strict_cli
-    assert translate.main([*argv, "--custom-instruction", "missing.txt"]) == 0
-    assert len(calls) == 1
-    assert calls[0].prompt_options["custom_instruction_file"] == "missing.txt"
+    with pytest.raises(SystemExit) as info:
+        translate.main([*argv, "--custom-instruction", "missing.txt"])
+    assert info.value.code == 2
+    assert calls == []
+    error = capsys.readouterr().err
+    assert "selected but not found" in error
+    assert "--strict" not in error.rsplit("error:", 1)[-1]
+
+
+def test_new_job_unknown_glossary_fails_without_strict(
+        strict_cli, monkeypatch, capsys):
+    _tmp_path, argv, calls = strict_cli
+    monkeypatch.setattr(translate, "_cli_glossary_store", _Store)
+    with pytest.raises(SystemExit) as info:
+        translate.main([*argv, "--glossary-id", "42"])
+    assert info.value.code == 2
+    assert calls == []
+    error = capsys.readouterr().err
+    assert "glossary 42 not found" in error
+    assert "--strict" not in error.rsplit("error:", 1)[-1]
+
+
+def test_new_job_empty_glossary_file_fails_without_strict(strict_cli, capsys):
+    tmp_path, argv, calls = strict_cli
+    glossary = tmp_path / "empty.json"
+    glossary.write_text("{}\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as info:
+        translate.main([*argv, "--glossary", str(glossary)])
+    assert info.value.code == 2
+    assert calls == []
+    error = capsys.readouterr().err
+    assert "contained no usable entries" in error
+    assert "--strict" not in error.rsplit("error:", 1)[-1]
 
 
 def test_strict_resume_checks_unresolved_selections(strict_cli, monkeypatch, capsys):
@@ -318,18 +348,51 @@ def test_strict_resume_accepts_stored_glossary_terms(strict_cli, monkeypatch):
     assert len(calls) == 1
 
 
-def test_strict_resume_accepts_string_glossary_id(strict_cli, monkeypatch):
+def test_strict_resume_rejects_glossary_id_without_stored_terms(
+        strict_cli, monkeypatch, capsys):
     _tmp_path, _argv, calls = strict_cli
     job = _job()
     job.prompt_options["glossary_id"] = "7"
     monkeypatch.setattr(translate, "CheckpointManager", lambda: object())
     monkeypatch.setattr(translate, "_resume_job", lambda args, manager: job)
-    monkeypatch.setattr(translate, "_cli_glossary_store", _IntegerIdStore)
+    def fail_if_called():
+        pytest.fail("a resumed job must not reload its stored glossary")
 
-    assert translate.main([
-        "--resume", "cli_saved", "--strict", "--no-color",
-    ]) == 0
+    monkeypatch.setattr(translate, "_cli_glossary_store", fail_if_called)
+
+    with pytest.raises(SystemExit) as info:
+        translate.main(["--resume", "cli_saved", "--strict", "--no-color"])
+    assert info.value.code == 2
+    assert calls == []
+    assert "no terms were stored with the job" in capsys.readouterr().err
+
+
+def test_non_strict_resume_warns_and_continues_without_stored_glossary_terms(
+        strict_cli, monkeypatch, capsys):
+    _tmp_path, _argv, calls = strict_cli
+    job = _job()
+    job.prompt_options["glossary_id"] = 7
+    monkeypatch.setattr(translate, "CheckpointManager", lambda: object())
+    monkeypatch.setattr(translate, "_resume_job", lambda args, manager: job)
+
+    assert translate.main(["--resume", "cli_saved", "--no-color"]) == 0
     assert len(calls) == 1
+    output = capsys.readouterr()
+    assert "no terms were stored with the job" in output.out + output.err
+
+
+def test_non_strict_resume_warns_and_continues_without_stored_custom_instructions(
+        strict_cli, monkeypatch, capsys):
+    _tmp_path, _argv, calls = strict_cli
+    job = _job("--custom-instruction", "missing.txt")
+    job.prompt_options[CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG] = True
+    monkeypatch.setattr(translate, "CheckpointManager", lambda: object())
+    monkeypatch.setattr(translate, "_resume_job", lambda args, manager: job)
+
+    assert translate.main(["--resume", "cli_saved", "--no-color"]) == 0
+    assert len(calls) == 1
+    output = capsys.readouterr()
+    assert "no instructions were stored with the job" in output.out + output.err
 
 
 def test_strict_resume_rejects_noninteger_string_glossary_id(
@@ -344,7 +407,7 @@ def test_strict_resume_rejects_noninteger_string_glossary_id(
         translate.main(["--resume", "cli_saved", "--strict", "--no-color"])
     assert info.value.code == 2
     assert calls == []
-    assert "glossary abc not found" in capsys.readouterr().err
+    assert "no terms were stored with the job" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("suffix", "extra", "warning"), [
@@ -356,6 +419,14 @@ def test_strict_resume_rejects_noninteger_string_glossary_id(
     (".txt", ("--auto-glossary", "--refine-only", "-sl", "French"),
      "--auto-glossary ignored in --refine-only"),
     (".txt", ("--refine-only",), "source language (English) differs"),
+    (".txt", ("--auto-style", "--custom-instruction", "valid.txt"),
+     "--auto-style ignored: --custom-instruction"),
+    (".txt", ("--fix-terms", "rules.txt", "--glossary-id", "7"),
+     "--glossary-id ignored with --fix-terms"),
+    (".txt", ("--fix-terms", "rules.txt", "--auto-style"),
+     "--auto-style ignored with --fix-terms"),
+    (".txt", ("--fix-terms", "rules.txt", "--tts"),
+     "--tts ignored with --fix-terms"),
 ])
 def test_strict_rejects_ignored_or_mismatched_cli_inputs(
         strict_cli, monkeypatch, capsys, suffix, extra, warning):
@@ -366,8 +437,47 @@ def test_strict_rejects_ignored_or_mismatched_cli_inputs(
     monkeypatch.setattr(translate, "_cli_glossary_store", _ValidStore)
     if "--glossary" in extra:
         (tmp_path / "glossary.json").write_text(
-            '{"hello": "bonjour"}\n', encoding="utf-8"
+            '{"terms": [{"source": "hello", "target": "bonjour"}]}\n',
+            encoding="utf-8"
+        )
+    if "--custom-instruction" in extra:
+        presets = tmp_path / "Custom_Instructions"
+        presets.mkdir(exist_ok=True)
+        (presets / "valid.txt").write_text(
+            "Keep names consistent.\n", encoding="utf-8"
+        )
+    if "--fix-terms" in extra:
+        (tmp_path / "rules.txt").write_text(
+            "wrong -> correct\n", encoding="utf-8"
         )
 
     _strict_error(argv, calls, *extra)
     assert warning in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("extra", "warning"), [
+    (("--auto-style", "--custom-instruction", "valid.txt"),
+     "--auto-style ignored: --custom-instruction"),
+    (("--fix-terms", "rules.txt", "--glossary-id", "7"),
+     "--glossary-id ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--auto-style"),
+     "--auto-style ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--tts"),
+     "--tts ignored with --fix-terms"),
+])
+def test_ignored_options_warn_by_default(
+        strict_cli, capsys, extra, warning):
+    tmp_path, argv, calls = strict_cli
+    presets = tmp_path / "Custom_Instructions"
+    presets.mkdir()
+    (presets / "valid.txt").write_text(
+        "Keep names consistent.\n", encoding="utf-8"
+    )
+    (tmp_path / "rules.txt").write_text(
+        "wrong -> correct\n", encoding="utf-8"
+    )
+
+    assert translate.main([*argv, *extra]) == 0
+    assert len(calls) == 1
+    output = capsys.readouterr()
+    assert warning in output.out + output.err

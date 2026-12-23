@@ -154,9 +154,9 @@ def _cli_glossary_store():
     return GlossaryStore()
 
 
-def _strict_input_errors(job: JobConfig) -> list[str]:
-    """Return selected-input warnings that strict CLI runs treat as errors."""
-    errors = [notice for notice in job.notices if notice.startswith("⚠️")]
+def _selected_input_errors(job: JobConfig, *, is_resume: bool = False) -> list[str]:
+    """Return explicitly selected presets that the job cannot actually use."""
+    errors = []
     options = job.engine_prompt_options()
 
     custom_instruction_file = options.get('custom_instruction_file')
@@ -186,6 +186,12 @@ def _strict_input_errors(job: JobConfig) -> list[str]:
 
     glossary_id = options.get('glossary_id')
     if glossary_id is not None and not options.get('glossary_terms'):
+        if is_resume:
+            errors.append(
+                f"⚠️ Could not load glossary: glossary {glossary_id} was selected "
+                "but no terms were stored with the job."
+            )
+            return errors
         try:
             normalized_glossary_id = int(glossary_id)
         except (TypeError, ValueError):
@@ -210,10 +216,40 @@ def _strict_input_errors(job: JobConfig) -> list[str]:
     return errors
 
 
-def _check_strict_inputs(job: JobConfig, parser) -> None:
-    errors = _strict_input_errors(job)
+def _check_new_job_inputs(job: JobConfig, parser) -> None:
+    errors = _selected_input_errors(job)
+    if errors:
+        parser.error("Selected inputs could not be used:\n  " + "\n  ".join(errors))
+
+
+def _check_strict_inputs(job: JobConfig, parser, *, is_resume: bool = False) -> None:
+    errors = [notice for notice in job.notices if notice.startswith("⚠️")]
+    if is_resume:
+        errors.extend(_selected_input_errors(job, is_resume=True))
     if errors:
         parser.error("--strict rejected selected inputs:\n  " + "\n  ".join(errors))
+
+
+def _warn_missing_resume_snapshots(job: JobConfig, logger) -> None:
+    """Warn when a resume must continue without a snapshot it cannot recreate."""
+    options = job.engine_prompt_options()
+    custom_instruction_file = options.get('custom_instruction_file')
+    if (custom_instruction_file
+            and options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG)
+            and not (options.get('custom_instructions')
+                     or options.get('refinement_instructions'))):
+        logger.warning(
+            f"⚠️ Custom instructions file '{custom_instruction_file}' was selected "
+            "but no instructions were stored with the job. Resuming without it."
+        )
+    glossary_id = options.get('glossary_id')
+    if (glossary_id is not None
+            and not options.get('glossary_terms')
+            and not options.get('glossary_load_error')):
+        logger.warning(
+            f"⚠️ Could not load glossary: glossary {glossary_id} was selected but no "
+            "terms were stored with the job. Resuming without it."
+        )
 
 
 def run_cli_job(job: JobConfig, logger, *, translation_id=None, checkpoint_manager=None,
@@ -257,7 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--openai_api_endpoint", default=OPENAI_API_ENDPOINT, help="Endpoint used by the openai provider when --api_endpoint is not given (default: OPENAI_API_ENDPOINT from .env).")
     parser.add_argument("--nim_api_endpoint", default=NIM_API_ENDPOINT, help="Endpoint used by the nim provider when --api_endpoint is not given (default: NIM_API_ENDPOINT from .env).")
     parser.add_argument("--parallel", type=int, default=PARALLEL_TRANSLATIONS, metavar="N", help=f"Number of chunks translated concurrently (default: {PARALLEL_TRANSLATIONS}). Only cloud providers benefit; local providers (Ollama) are forced to 1. Values > 1 drop cross-chunk context chaining.")
-    parser.add_argument("--strict", action="store_true", help="Fail before translation when a selected custom-instruction preset or saved glossary cannot be loaded or is empty, or when the CLI emits a ⚠️ notice that an option is ignored. With --resume, check the custom-instruction and glossary selections stored with the job.")
+    parser.add_argument("--strict", action="store_true", help="Fail before translation when the CLI emits a ⚠️ notice that an option is ignored. With --resume, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used.")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output.")
     parser.add_argument("--failure-report", action="store_true", dest="failure_report", help="When the job finishes, write '<output name>.report.txt' next to the output listing the chunks left untranslated or with approximate tag placement, per file (default: WRITE_FAILURE_REPORT from .env, false).")
 
@@ -317,7 +353,8 @@ def main(argv=None) -> int:
         except JobConfigError as e:
             parser.error(str(e))
         if args.strict:
-            _check_strict_inputs(job, parser)
+            _check_strict_inputs(job, parser, is_resume=True)
+        _warn_missing_resume_snapshots(job, logger)
         return run_cli_job(job, logger, translation_id=args.resume,
                            checkpoint_manager=checkpoint_manager, is_resume=True).exit_code
 
@@ -333,6 +370,7 @@ def main(argv=None) -> int:
     except JobConfigError as e:
         parser.error(str(e))
 
+    _check_new_job_inputs(job, parser)
     if args.strict:
         _check_strict_inputs(job, parser)
 

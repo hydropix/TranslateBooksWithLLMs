@@ -427,6 +427,12 @@ def test_strict_resume_rejects_noninteger_string_glossary_id(
      "--auto-style ignored with --fix-terms"),
     (".txt", ("--fix-terms", "rules.txt", "--tts"),
      "--tts ignored with --fix-terms"),
+    (".txt", ("--fix-terms", "rules.txt", "--custom-instruction", "valid.txt"),
+     "--custom-instruction ignored with --fix-terms"),
+    (".txt", ("--fix-terms", "rules.txt", "--glossary", "glossary.json"),
+     "--glossary ignored with --fix-terms"),
+    (".txt", ("--fix-terms", "rules.txt", "--auto-glossary"),
+     "--auto-glossary ignored with --fix-terms"),
 ])
 def test_strict_rejects_ignored_or_mismatched_cli_inputs(
         strict_cli, monkeypatch, capsys, suffix, extra, warning):
@@ -464,6 +470,14 @@ def test_strict_rejects_ignored_or_mismatched_cli_inputs(
      "--auto-style ignored with --fix-terms"),
     (("--fix-terms", "rules.txt", "--tts"),
      "--tts ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--custom-instruction", "valid.txt"),
+     "--custom-instruction ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--custom-instruction", "missing.txt"),
+     "--custom-instruction ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--glossary", "missing.json"),
+     "--glossary ignored with --fix-terms"),
+    (("--fix-terms", "rules.txt", "--auto-glossary"),
+     "--auto-glossary ignored with --fix-terms"),
 ])
 def test_ignored_options_warn_by_default(
         strict_cli, capsys, extra, warning):
@@ -481,3 +495,42 @@ def test_ignored_options_warn_by_default(
     assert len(calls) == 1
     output = capsys.readouterr()
     assert warning in output.out + output.err
+
+
+# --- TTS_ENABLED from .env versus a typed --tts -----------------------------
+
+def test_tts_enabled_in_env_is_not_reported_with_fix_terms(
+        strict_cli, monkeypatch, capsys):
+    tmp_path, argv, calls = strict_cli
+    monkeypatch.setattr("src.tts.tts_config.TTS_ENABLED", True)
+    (tmp_path / "rules.txt").write_text("wrong -> correct\n", encoding="utf-8")
+
+    assert translate.main([*argv, "--strict", "--fix-terms", "rules.txt"]) == 0
+    assert len(calls) == 1
+    assert calls[0].tts is None
+    output = capsys.readouterr()
+    assert "--tts ignored" not in output.out + output.err
+
+
+def test_typed_tts_is_rejected_by_strict_even_when_enabled_in_env(
+        strict_cli, monkeypatch, capsys):
+    tmp_path, argv, calls = strict_cli
+    monkeypatch.setattr("src.tts.tts_config.TTS_ENABLED", True)
+    (tmp_path / "rules.txt").write_text("wrong -> correct\n", encoding="utf-8")
+    _strict_error(argv, calls, "--fix-terms", "rules.txt", "--tts")
+    assert "--tts ignored with --fix-terms" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("env_enabled", "extra", "expected"), [
+    (False, (), False),
+    (False, ("--tts",), True),
+    (True, (), True),
+    (True, ("--tts",), True),
+])
+def test_translation_generates_audio_from_flag_or_env(
+        monkeypatch, env_enabled, extra, expected):
+    monkeypatch.setattr("src.tts.tts_config.TTS_ENABLED", env_enabled)
+    tts = _job(*extra).tts
+    assert bool(tts) is expected
+    if expected:
+        assert tts["enabled"] is True

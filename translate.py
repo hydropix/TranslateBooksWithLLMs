@@ -23,7 +23,7 @@ logging.getLogger('httpx').setLevel(logging.WARNING)
 
 from src.config import DEFAULT_MODEL, API_ENDPOINT, LLM_PROVIDER, OPENAI_API_ENDPOINT, NIM_API_ENDPOINT, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, POE_API_KEY, NIM_API_KEY, DEFAULT_SOURCE_LANGUAGE, DEFAULT_TARGET_LANGUAGE, PARALLEL_TRANSLATIONS
 from src.utils.unified_logger import setup_cli_logger, LogType
-from src.tts.tts_config import TTS_ENABLED, TTS_VOICE, TTS_RATE, TTS_BITRATE, TTS_OUTPUT_FORMAT
+from src.tts.tts_config import TTS_VOICE, TTS_RATE, TTS_BITRATE, TTS_OUTPUT_FORMAT
 from src.persistence.checkpoint_manager import CheckpointManager
 from src.core.job import JobConfig, JobConfigError, JobResult, JobStatus
 from src.core.job.prepare import CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG, resolve_custom_instructions, snapshot_glossary
@@ -154,44 +154,55 @@ def _cli_glossary_store():
     return GlossaryStore()
 
 
+def _missing_snapshot_errors(options) -> list[str]:
+    """Selections a resumed job cannot use because nothing was stored for them."""
+    errors = []
+    custom_instruction_file = options.get('custom_instruction_file')
+    if (custom_instruction_file
+            and options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG)
+            and not (options.get('custom_instructions')
+                     or options.get('refinement_instructions'))):
+        errors.append(
+            f"⚠️ Custom instructions file '{custom_instruction_file}' was selected "
+            "but no instructions were stored with the job."
+        )
+    glossary_id = options.get('glossary_id')
+    if glossary_id is not None and not options.get('glossary_terms'):
+        errors.append(
+            f"⚠️ Could not load glossary: glossary {glossary_id} was selected "
+            "but no terms were stored with the job."
+        )
+    return errors
+
+
 def _selected_input_errors(job: JobConfig, *, is_resume: bool = False) -> list[str]:
     """Return explicitly selected presets that the job cannot actually use."""
-    errors = []
     options = job.engine_prompt_options()
+    errors = _missing_snapshot_errors(options) if is_resume else []
 
-    custom_instruction_file = options.get('custom_instruction_file')
-    if custom_instruction_file:
-        if options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG):
-            if not (options.get('custom_instructions')
-                    or options.get('refinement_instructions')):
-                errors.append(
-                    f"⚠️ Custom instructions file '{custom_instruction_file}' was selected "
-                    "but no instructions were stored with the job."
-                )
-        else:
-            def capture(key, message="", data=None):
-                if key in {
-                    "custom_instructions_invalid",
-                    "custom_instructions_empty",
-                    "custom_instructions_missing",
-                    "custom_instructions_error",
-                }:
-                    errors.append(message.removesuffix(
-                        " Translation will proceed without it."
-                    ))
+    if (options.get('custom_instruction_file')
+            and not options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG)):
+        def capture(key, message="", data=None):
+            if key in {
+                "custom_instructions_invalid",
+                "custom_instructions_empty",
+                "custom_instructions_missing",
+                "custom_instructions_error",
+            }:
+                errors.append(message.removesuffix(
+                    " Translation will proceed without it."
+                ))
 
-            resolve_custom_instructions(
-                options, Path(os.getcwd()) / 'Custom_Instructions', capture
-            )
+        resolve_custom_instructions(
+            options, Path(os.getcwd()) / 'Custom_Instructions', capture
+        )
+
+    if is_resume:
+        # A resumed job never reloads its glossary: only stored terms count.
+        return errors
 
     glossary_id = options.get('glossary_id')
     if glossary_id is not None and not options.get('glossary_terms'):
-        if is_resume:
-            errors.append(
-                f"⚠️ Could not load glossary: glossary {glossary_id} was selected "
-                "but no terms were stored with the job."
-            )
-            return errors
         try:
             normalized_glossary_id = int(glossary_id)
         except (TypeError, ValueError):
@@ -233,23 +244,10 @@ def _check_strict_inputs(job: JobConfig, parser, *, is_resume: bool = False) -> 
 def _warn_missing_resume_snapshots(job: JobConfig, logger) -> None:
     """Warn when a resume must continue without a snapshot it cannot recreate."""
     options = job.engine_prompt_options()
-    custom_instruction_file = options.get('custom_instruction_file')
-    if (custom_instruction_file
-            and options.get(CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG)
-            and not (options.get('custom_instructions')
-                     or options.get('refinement_instructions'))):
-        logger.warning(
-            f"⚠️ Custom instructions file '{custom_instruction_file}' was selected "
-            "but no instructions were stored with the job. Resuming without it."
-        )
-    glossary_id = options.get('glossary_id')
-    if (glossary_id is not None
-            and not options.get('glossary_terms')
-            and not options.get('glossary_load_error')):
-        logger.warning(
-            f"⚠️ Could not load glossary: glossary {glossary_id} was selected but no "
-            "terms were stored with the job. Resuming without it."
-        )
+    if options.get('glossary_load_error'):
+        options.pop('glossary_id', None)  # the runner reports this one itself
+    for error in _missing_snapshot_errors(options):
+        logger.warning(f"{error} Resuming without it.")
 
 
 def run_cli_job(job: JobConfig, logger, *, translation_id=None, checkpoint_manager=None,
@@ -333,7 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
              "sentences. Nothing is written, no LLM call.")
 
     tts_group = parser.add_argument_group('TTS Options', 'Text-to-Speech audio generation')
-    tts_group.add_argument("--tts", action="store_true", default=TTS_ENABLED, help="Generate audio from translated text using Edge-TTS.")
+    tts_group.add_argument("--tts", action="store_true", default=None, help="Generate audio from translated text using Edge-TTS (default: TTS_ENABLED from .env).")
     tts_group.add_argument("--tts-voice", default=TTS_VOICE, help="TTS voice name (auto-selected based on target language if not specified).")
     tts_group.add_argument("--tts-rate", default=TTS_RATE, help="TTS speech rate adjustment, e.g. '+10%%' or '-20%%' (default: %(default)s).")
     tts_group.add_argument("--tts-bitrate", default=TTS_BITRATE, help="Audio bitrate for encoding, e.g. '64k', '96k' (default: %(default)s).")

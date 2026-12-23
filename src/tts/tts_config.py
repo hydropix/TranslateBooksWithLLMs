@@ -303,8 +303,10 @@ class TTSConfig:
     @classmethod
     def from_cli_args(cls, args) -> 'TTSConfig':
         """Create config from CLI arguments"""
+        # None: --tts was not typed, so TTS_ENABLED from .env decides.
+        enabled = getattr(args, 'tts', False)
         config = cls(
-            enabled=getattr(args, 'tts', False),
+            enabled=TTS_ENABLED if enabled is None else enabled,
             provider=getattr(args, 'tts_provider', None) or TTS_PROVIDER,
             voice=getattr(args, 'tts_voice', '') or TTS_VOICE,
             rate=getattr(args, 'tts_rate', None) or TTS_RATE,

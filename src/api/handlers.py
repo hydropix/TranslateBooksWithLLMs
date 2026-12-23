@@ -298,6 +298,8 @@ class WebJobSinks(JobSinks):
         tid = self.translation_id
         self.state.set_translation_field(tid, 'status', 'rate_limited')
         self.state.set_translation_field(tid, 'interrupted', True)
+        # Read back by the status route; None clears a previous code.
+        self.state.set_translation_field(tid, 'error_code', error_code)
         self._emit({
             'status': 'rate_limited',
             'log': message,

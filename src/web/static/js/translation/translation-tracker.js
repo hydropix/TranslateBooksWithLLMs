@@ -13,6 +13,7 @@ import { StatusManager } from '../utils/status-manager.js';
 import { FileUpload, getFileStatusLabel } from '../files/file-upload.js';
 import { ProgressManager } from './progress-manager.js';
 import { renderTranslationTitle } from './progress-title.js';
+import { buildTerminalPayload } from './job-status.js';
 import { LifecycleManager } from '../utils/lifecycle-manager.js';
 import { t } from '../i18n/i18n.js';
 import { renderCompletionCard as renderCompletionCardView } from './completion-card.js';
@@ -552,13 +553,7 @@ export const TranslationTracker = {
 
             const status = data.status;
             if (TERMINAL_STATUSES.has(status)) {
-                this.handleTranslationUpdate({
-                    translation_id: translationId,
-                    status,
-                    result: data.result_preview || `[${status}]`,
-                    error: data.error,
-                    stats: data.stats
-                });
+                this.handleTranslationUpdate(buildTerminalPayload(translationId, data));
             } else if (ACTIVE_STATUSES.has(status) && data.stats) {
                 // Listed as inactive a moment ago but running now (or the
                 // list call failed): still refresh the counters we have.

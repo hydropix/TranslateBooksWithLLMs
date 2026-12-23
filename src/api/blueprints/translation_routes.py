@@ -142,7 +142,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
 
     @bp.route('/api/translation/<translation_id>', methods=['GET'])
     def get_translation_job_status(translation_id):
-        """Get status of a translation job"""
+        """Get status of a translation job (``?logs=0`` leaves out ``logs``)"""
         job_data = state_manager.get_translation(translation_id)
         if not job_data:
             return jsonify({"error": "Translation not found"}), 404
@@ -160,7 +160,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         else:
             elapsed = stats.get('elapsed_time', time.time() - stats.get('start_time', time.time()))
 
-        return jsonify({
+        response = {
             "translation_id": translation_id,
             "status": job_data.get('status'),
             "progress": job_data.get('progress'),
@@ -174,12 +174,15 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
                 'start_time': stats.get('start_time'),
                 'elapsed_time': elapsed
             },
-            "logs": job_data.get('logs', [])[-100:],
             "result_preview": "[Preview functionality removed. Download file to view content.]" if job_data.get('status') in ['completed', 'interrupted', 'partial'] else None,
             "error": job_data.get('error'),
+            "error_code": job_data.get('error_code'),
             "config": _strip_api_keys(dict(job_data['config'])) if job_data.get('config') else None,
             "output_filepath": job_data.get('output_filepath')
-        })
+        }
+        if request.args.get('logs') != '0':
+            response["logs"] = job_data.get('logs', [])[-100:]
+        return jsonify(response)
 
     @bp.route('/api/translation/<translation_id>/interrupt', methods=['POST'])
     def interrupt_translation_job(translation_id):

@@ -365,7 +365,7 @@ class PoeProvider(OpenAIChatProvider):
                         "name": display_name,
                         "description": description[:100] if description else "",
                         "owned_by": m.get("owned_by", ""),
-                        "context_length": self._get_context_limit_for_model(model_id),
+                        "context_length": self._context_limit_for(model_id),
                         "pricing": {
                             "prompt": prompt_price,
                             "completion": completion_price,
@@ -391,21 +391,6 @@ class PoeProvider(OpenAIChatProvider):
 
         # Fallback to static list
         return self._get_fallback_models()
-
-    def _get_fallback_models(self) -> List[Dict[str, Any]]:
-        """Return fallback models list."""
-        return [
-            {
-                "id": m,
-                "name": m,
-                "context_length": self._get_context_limit_for_model(m)
-            }
-            for m in self.FALLBACK_MODELS
-        ]
-
-    def _get_context_limit_for_model(self, model_name: str) -> int:
-        """Get context limit for a specific model name."""
-        return self._context_limit_for(model_name)
 
     # ------------------------------------------------- chat-completions hooks
     async def _optional_params(self, request: LLMRequest) -> Dict[str, Any]:

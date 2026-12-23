@@ -20,6 +20,7 @@ import { WebSocketManager } from '../core/websocket-manager.js';
 import { DomHelpers } from '../ui/dom-helpers.js';
 import { t, applyToDOM } from '../i18n/i18n.js';
 import { navigateToSetting } from '../ui/settings-summary.js';
+import { metricsText } from '../sample/sample-metrics.js';
 import { SampleManager } from '../sample/sample-manager.js';
 import { SAMPLE_DEFAULT_N_SAMPLES, SAMPLE_DEFAULT_MAX_CHARS } from '../sample/sample-defaults.js';
 
@@ -87,28 +88,9 @@ function readPromptOptions() {
     };
 }
 
-function formatLatency(ms) {
-    if (ms == null) return '–';
-    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`;
-}
-
-function formatCost(cost) {
-    if (cost == null) return null;
-    if (cost < 0.0001) return '$<0.0001';
-    return `$${cost.toFixed(4)}`;
-}
-
 function metricsLine(metrics) {
     if (!metrics) return '';
-    const parts = [];
-    if (metrics.latency_ms != null) parts.push(`⏱ ${formatLatency(metrics.latency_ms)}`);
-    if (metrics.prompt_tokens != null || metrics.completion_tokens != null) {
-        parts.push(`⇄ ${metrics.prompt_tokens || 0}/${metrics.completion_tokens || 0}`);
-    }
-    const c = formatCost(metrics.cost_usd);
-    if (c) parts.push(c);
-    if (metrics.length_ratio != null) parts.push(`× ${metrics.length_ratio}`);
-    return `<div class="sample-cell-footer">${parts.map(escapeHtml).join(' · ')}</div>`;
+    return `<div class="sample-cell-footer">${escapeHtml(metricsText(metrics))}</div>`;
 }
 
 /** Compact, read-only summary of the LLM + options being tested. */

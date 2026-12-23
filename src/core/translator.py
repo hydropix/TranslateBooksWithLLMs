@@ -211,24 +211,6 @@ def previous_context_tail(text: Optional[str]) -> str:
     return cut.lstrip()
 
 
-def split_chunk_for_retry(main_content: str, target_ratio: float = 0.5) -> Tuple[str, str]:
-    """
-    Split a chunk into two parts for retry after context overflow.
-
-    Tries to split at a sentence boundary near the target ratio.
-
-    Args:
-        main_content: The text content to split
-        target_ratio: Target position for split (0.5 = middle)
-
-    Returns:
-        Tuple of (first_half, second_half), both stripped. Use
-        split_chunk_preserving_separator to also get the whitespace between them.
-    """
-    first, _, second = split_chunk_preserving_separator(main_content, target_ratio)
-    return first, second
-
-
 def split_chunk_preserving_separator(
     main_content: str, target_ratio: float = 0.5
 ) -> Tuple[str, str, str]:

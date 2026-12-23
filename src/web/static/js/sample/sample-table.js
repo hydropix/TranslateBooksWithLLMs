@@ -12,40 +12,17 @@
 import { t } from '../i18n/i18n.js';
 import { DomHelpers } from '../ui/dom-helpers.js';
 import { inlineDiff } from './sample-diff.js';
+import { metricsText } from './sample-metrics.js';
 
 // Shared HTML escaper (was a local copy here and in sample-diff.js).
 const escapeHtml = DomHelpers.escapeHtml;
 
-function formatLatency(ms) {
-    if (ms == null) return '–';
-    if (ms < 1000) return `${ms} ms`;
-    return `${(ms / 1000).toFixed(2)} s`;
-}
-
-function formatCost(cost) {
-    if (cost == null) return null;
-    if (cost < 0.0001) return '$<0.0001';
-    return `$${cost.toFixed(4)}`;
-}
-
 function metricsLine(metrics) {
     if (!metrics) return '';
-    const parts = [];
-    if (metrics.latency_ms != null) parts.push(`⏱ ${formatLatency(metrics.latency_ms)}`);
-    if (metrics.prompt_tokens != null || metrics.completion_tokens != null) {
-        const pin = metrics.prompt_tokens || 0;
-        const pout = metrics.completion_tokens || 0;
-        parts.push(`⇄ ${pin}/${pout}`);
-    }
-    if (metrics.cost_usd != null) {
-        const c = formatCost(metrics.cost_usd);
-        if (c) parts.push(c);
-    }
-    if (metrics.length_ratio != null) parts.push(`× ${metrics.length_ratio}`);
     const badges = [];
     if (metrics.was_fallback) badges.push(`<span class="sample-badge sample-badge-fallback">${t('sample:badge_fallback')}</span>`);
     if (metrics.was_truncated) badges.push(`<span class="sample-badge sample-badge-truncated">${t('sample:badge_truncated')}</span>`);
-    const text = parts.map(escapeHtml).join(' · ');
+    const text = escapeHtml(metricsText(metrics));
     return `<div class="sample-cell-footer">${text}${badges.length ? ' ' + badges.join(' ') : ''}</div>`;
 }
 

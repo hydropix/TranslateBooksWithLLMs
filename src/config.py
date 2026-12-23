@@ -6,7 +6,6 @@ import re
 import sys
 import logging
 from pathlib import Path
-from dataclasses import dataclass, field
 from typing import Optional
 from dotenv import load_dotenv
 
@@ -831,129 +830,6 @@ MODEL_FAMILY_CONTEXT_DEFAULTS = {
     "phi": 2048,
 }
 DEFAULT_CONTEXT_FALLBACK = 2048
-
-
-def _live(name: str):
-    """Dataclass default resolved at instantiation from this module's globals."""
-    return field(default_factory=lambda: globals()[name])
-
-
-@dataclass
-class TranslationConfig:
-    """Unified configuration for both CLI and web interfaces.
-
-    Defaults that come from settings are resolved when an instance is
-    created, from the current module globals, so values refreshed by
-    reload_config() (or patched in tests) reach new instances.
-    """
-
-    # Core settings
-    source_language: str = _live('DEFAULT_SOURCE_LANGUAGE')
-    target_language: str = _live('DEFAULT_TARGET_LANGUAGE')
-    model: str = _live('DEFAULT_MODEL')
-    api_endpoint: str = _live('API_ENDPOINT')
-
-    # LLM Provider settings (credentials live in ProviderConfig)
-    llm_provider: str = _live('LLM_PROVIDER')
-
-    # LLM parameters
-    timeout: int = _live('REQUEST_TIMEOUT')
-    max_attempts: int = _live('MAX_TRANSLATION_ATTEMPTS')
-    retry_delay: int = 2  # Fixed retry delay in seconds
-    context_window: int = _live('OLLAMA_NUM_CTX')
-
-    # Context optimization
-    auto_adjust_context: bool = _live('AUTO_ADJUST_CONTEXT')
-    min_chunk_size: int = _live('MIN_CHUNK_SIZE')
-    max_chunk_size: int = _live('MAX_CHUNK_SIZE')
-
-    # Token-based chunking
-    max_tokens_per_chunk: int = _live('MAX_TOKENS_PER_CHUNK')
-    soft_limit_ratio: float = _live('SOFT_LIMIT_RATIO')
-
-    # Parallel translation (concurrent chunks). Effective value is resolved at
-    # run time via resolve_parallel_workers() so local providers stay at 1.
-    parallel_workers: int = _live('PARALLEL_TRANSLATIONS')
-
-    # Interface-specific
-    interface_type: str = "cli"  # or "web"
-    enable_colors: bool = True
-    enable_interruption: bool = False
-
-    @classmethod
-    def from_cli_args(cls, args) -> 'TranslationConfig':
-        """Create config from CLI arguments"""
-        return cls(
-            source_language=args.source_lang,
-            target_language=args.target_lang,
-            model=args.model,
-            api_endpoint=getattr(args, "api_endpoint", None) or API_ENDPOINT,
-            interface_type="cli",
-            enable_colors=not args.no_color,
-            llm_provider=getattr(args, 'provider', LLM_PROVIDER),
-            max_tokens_per_chunk=getattr(args, 'max_tokens_per_chunk', MAX_TOKENS_PER_CHUNK),
-            soft_limit_ratio=getattr(args, 'soft_limit_ratio', SOFT_LIMIT_RATIO),
-            parallel_workers=getattr(args, 'parallel', PARALLEL_TRANSLATIONS)
-        )
-
-    @classmethod
-    def from_web_request(cls, request_data: dict) -> 'TranslationConfig':
-        """Create config from web request data"""
-        # Floor the chunker budget at MIN_CHUNK_SIZE_TOKENS to avoid
-        # over-fragmentation. There is no upper bound: the usable ceiling depends
-        # on the provider's context window and on how well the model holds a long
-        # passage together, so it is the user's call. Falls back to the .env
-        # default if the field is absent or malformed.
-        try:
-            requested_max_tokens = int(request_data.get('max_tokens_per_chunk', MAX_TOKENS_PER_CHUNK))
-            clamped_max_tokens = max(MIN_CHUNK_SIZE_TOKENS, requested_max_tokens)
-        except (TypeError, ValueError):
-            clamped_max_tokens = MAX_TOKENS_PER_CHUNK
-
-        # Clamp parallel workers to [1, MAX_PARALLEL_TRANSLATIONS], falling back
-        # to the .env default when absent or malformed.
-        try:
-            requested_workers = int(request_data.get('parallel_workers', PARALLEL_TRANSLATIONS))
-            clamped_workers = max(1, min(MAX_PARALLEL_TRANSLATIONS, requested_workers))
-        except (TypeError, ValueError):
-            clamped_workers = PARALLEL_TRANSLATIONS
-
-        return cls(
-            source_language=request_data.get('source_language', DEFAULT_SOURCE_LANGUAGE),
-            target_language=request_data.get('target_language', DEFAULT_TARGET_LANGUAGE),
-            model=request_data.get('model', DEFAULT_MODEL),
-            api_endpoint=request_data.get('llm_api_endpoint', API_ENDPOINT),
-            timeout=request_data.get('timeout', REQUEST_TIMEOUT),
-            max_attempts=request_data.get('max_attempts', MAX_TRANSLATION_ATTEMPTS),
-            retry_delay=request_data.get('retry_delay', 2),
-            context_window=request_data.get('context_window', OLLAMA_NUM_CTX),
-            auto_adjust_context=request_data.get('auto_adjust_context', AUTO_ADJUST_CONTEXT),
-            min_chunk_size=request_data.get('min_chunk_size', MIN_CHUNK_SIZE),
-            max_chunk_size=request_data.get('max_chunk_size', MAX_CHUNK_SIZE),
-            interface_type="web",
-            enable_interruption=True,
-            llm_provider=request_data.get('llm_provider', LLM_PROVIDER),
-            max_tokens_per_chunk=clamped_max_tokens,
-            soft_limit_ratio=request_data.get('soft_limit_ratio', SOFT_LIMIT_RATIO),
-            parallel_workers=clamped_workers
-        )
-
-    def to_dict(self) -> dict:
-        """Convert to dictionary for serialization"""
-        return {
-            'source_language': self.source_language,
-            'target_language': self.target_language,
-            'model': self.model,
-            'api_endpoint': self.api_endpoint,
-            'timeout': self.timeout,
-            'max_attempts': self.max_attempts,
-            'retry_delay': self.retry_delay,
-            'context_window': self.context_window,
-            'llm_provider': self.llm_provider,
-            'max_tokens_per_chunk': self.max_tokens_per_chunk,
-            'soft_limit_ratio': self.soft_limit_ratio,
-            'parallel_workers': self.parallel_workers
-        }
 
 
 def detect_placeholder_format_in_text(text: str) -> tuple:

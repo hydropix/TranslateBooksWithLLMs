@@ -25,8 +25,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 from ..base import (
     LLMProvider, LLMRequest, LLMResponse, is_output_limit_finish, provider_error_from_response,
 )
-from ..exceptions import ProviderError
-from ..policy import RetryPolicy
+from ..exceptions import ProviderError, ReasoningEffortRejectedError
+from ..policy import RetryPolicy, strict_reasoning_effort
 
 
 def _error_in_ok_answer(body_error: Dict[str, Any]) -> ProviderError:
@@ -240,6 +240,40 @@ class OpenAIChatProvider(LLMProvider):
     def _inspect_usage(self, usage: Dict[str, Any], request: LLMRequest) -> None:
         """Hook to look at the raw usage block (reasoning tokens, ...)."""
 
+    # ---------------------------------------------- chosen reasoning effort
+    def _chosen_effort(self) -> str:
+        """The reasoning level the user asked for, "" when reasoning is Off."""
+        effort = (self.effective_reasoning_effort() or "").strip().lower()
+        return "" if effort == "none" else effort
+
+    def _chosen_effort_in(self, params: Dict[str, Any], names: Iterable[str]) -> str:
+        """The user's level when one of ``names`` carries it in ``params``, else ""."""
+        chosen = self._chosen_effort()
+        for name in ("reasoning_effort", "reasoning"):
+            value = params.get(name) if name in names else None
+            if chosen and (value.get("effort") if isinstance(value, dict) else value) == chosen:
+                return chosen
+        return ""
+
+    def _stop_if_strict(self, model: str, effort: str, reason: str) -> None:
+        """Under ``--strict``, stop the job: the level the user chose cannot be applied."""
+        if effort and strict_reasoning_effort.get():
+            raise ReasoningEffortRejectedError(
+                f"[{self.display_name}] reasoning effort '{effort}' cannot be applied "
+                f"to model '{model}': {reason}", provider=self.provider_name)
+
+    @staticmethod
+    def _effort_note(effort: str) -> str:
+        """End of a warning line saying that the chosen level is not applied."""
+        return f"; the reasoning effort you chose ('{effort}') is NOT applied" if effort else ""
+
+    def _after_response(self, response: LLMResponse, request: LLMRequest) -> None:
+        super()._after_response(response, request)
+        # A 400 that named no parameter does not prove that the level was
+        # refused; the same request succeeding without it does.
+        self._stop_if_strict(request.model, request.state.get("effort_ruled_out", ""),
+                             "the server refused the request with it and accepted it without")
+
     # ------------------------------------------- optional-parameter fallback
     async def _retry_without_optional_params(self, error: ProviderError,
                                              request: LLMRequest) -> bool:
@@ -253,17 +287,22 @@ class OpenAIChatProvider(LLMProvider):
         if not rejected and not self.DROP_ALL_OPTIONAL_ON_UNNAMED_400:
             return False
         request.state["optional_dropped"] = True
+        effort = self._chosen_effort_in(optional, rejected or optional)
         if rejected:
+            self._stop_if_strict(request.model, effort,
+                                 f"the provider rejected it ({self._error_detail(error)})")
             self._log("llm_params_rejected",
                       f"⚠️ [{self.display_name}] '{request.model}' rejected {sorted(rejected)}; "
-                      f"retrying without them", level=logging.INFO)
+                      f"retrying without them{self._effort_note(effort)}", level=logging.INFO)
             self._rejected_optional.setdefault(request.model, set()).update(rejected)
             self._on_optional_params_rejected(rejected, request)
             request.state["optional"] = {k: v for k, v in optional.items() if k not in rejected}
         else:
             self._log("llm_params_rejected",
                       f"⚠️ [{self.display_name}] HTTP 400 for '{request.model}'; retrying once "
-                      f"without {sorted(optional)} to rule them out", level=logging.INFO)
+                      f"without {sorted(optional)} to rule them out{self._effort_note(effort)}",
+                      level=logging.INFO)
+            request.state["effort_ruled_out"] = effort
             request.state["optional"] = {}
         return True
 

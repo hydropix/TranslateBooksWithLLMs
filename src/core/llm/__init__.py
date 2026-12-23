@@ -21,6 +21,7 @@ Example usage:
 # Exceptions
 from .exceptions import (
     ContextOverflowError, RepetitionLoopError, RateLimitError, LLMClientConfigError,
+    ReasoningEffortRejectedError,
 )
 
 # Base classes, configuration and policy
@@ -56,6 +57,7 @@ __all__ = [
     'ContextOverflowError',
     'RepetitionLoopError',
     'RateLimitError',
+    'ReasoningEffortRejectedError',
     'LLMClientConfigError',
 
     # Base

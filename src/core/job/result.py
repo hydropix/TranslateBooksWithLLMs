@@ -23,6 +23,8 @@ class JobStatus(str, Enum):
     FAILED = 'failed'
     INTERRUPTED = 'interrupted'
     RATE_LIMITED = 'rate_limited'
+    # CLI --strict only: the chosen reasoning effort could not be applied.
+    OPTION_REJECTED = 'option_rejected'
 
     @property
     def web_status(self) -> str:
@@ -86,7 +88,9 @@ class JobResult:
 
     @property
     def exit_code(self) -> int:
-        """CLI exit code: 0 only for a completed job."""
+        """CLI exit code: 0 only for a completed job, 2 for a --strict stop."""
+        if self.status is JobStatus.OPTION_REJECTED:
+            return 2
         return 0 if self.ok else 1
 
     # -- construction ------------------------------------------------------

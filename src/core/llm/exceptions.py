@@ -55,6 +55,19 @@ class RateLimitError(Exception):
         self.partial_result = partial_result
 
 
+class ReasoningEffortRejectedError(RateLimitError):
+    """
+    Raised, only when the job asked for it (CLI ``--strict``), when the
+    reasoning effort chosen by the user cannot be applied to the model.
+
+    Subclasses RateLimitError because it must stop a job the same way: every
+    engine already lets that error through, saves the finished work and leaves
+    the unit in flight to a resume. The job runner tells the two apart; this
+    one is never waited out.
+    """
+    pass
+
+
 class LLMClientConfigError(ValueError):
     """
     Raised when an LLM client cannot be built from the given configuration:

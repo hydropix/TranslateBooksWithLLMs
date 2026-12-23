@@ -142,3 +142,11 @@ def end_job_retry_policy(token: Token) -> None:
         _current_policy.reset(token)
     except ValueError:
         _current_policy.set(None)
+
+
+#: Whether the active job must stop, instead of continuing with a warning,
+#: when the reasoning effort chosen by the user cannot be applied. Installed
+#: by the job runner (CLI ``--strict``); never set for web jobs.
+strict_reasoning_effort: ContextVar[bool] = ContextVar(
+    "llm_strict_reasoning_effort", default=False
+)

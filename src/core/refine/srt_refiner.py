@@ -219,7 +219,7 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
         if written:
             if log_callback:
                 log_callback("srt_refine_partial_saved",
-                             f"💾 Partial refined SRT saved before rate-limit pause: '{output_filepath}'")
+                             f"💾 Partial refined SRT saved before the pause: '{output_filepath}'")
             # Record the last finished cue so a resume restarts right after it.
             if checkpoint_manager and translation_id and last_done >= 0:
                 try:

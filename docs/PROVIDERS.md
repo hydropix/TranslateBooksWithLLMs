@@ -162,7 +162,9 @@ behavior above.
 
 OpenAI GPT-5.5 or later follow the same rule. Left Off, TBL sends `reasoning_effort: "none"` instead of
 leaving the model at its own default; if the model rejects that value, it steps down to `minimal`, then
-`low`, and remembers the accepted level for the rest of the run. A level you set explicitly is sent as is.
+`low`, and remembers the accepted level for the rest of the run. A level you set explicitly is sent as is;
+if the provider rejects it, TBL warns that it is not applied and continues without it, or stops when the CLI
+runs with `--strict` (see [CLI.md](CLI.md#exit-code-and-resume)).
 
 > **Warning:** reasoning rarely improves translation and can make it worse (paraphrasing, dropped text,
 > broken formatting). Reasoning tokens are billed as output, so cost and translation time can grow several

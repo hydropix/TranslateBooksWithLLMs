@@ -134,3 +134,21 @@ def test_worker_wrapper_releases_its_claim(monkeypatch):
     handlers.run_translation_async_wrapper('trans_9', {}, state, '.', None)
     assert seen['active_during_run'] is True
     assert not state.is_worker_active('trans_9')
+
+
+def test_key_typed_for_the_resume_only_reaches_the_worker(resume_app, monkeypatch, caplog):
+    key = 'typed-key-not-real'
+    monkeypatch.setenv('GEMINI_API_KEY', 'refused-key-not-real')
+    client, state, _cm, _started, jobs = resume_app
+    caplog.set_level('DEBUG')
+    resp = client.post('/api/resume/trans_1', json={
+        'llm_provider': 'gemini', 'model': 'some-model', 'api_key': key})
+    assert resp.status_code == 200
+    (job, _is_resume), = jobs
+    assert job.provider.api_key == key
+
+    status = client.get('/api/translation/trans_1')
+    assert status.status_code == 200
+    for exposed in (resp.get_data(as_text=True), status.get_data(as_text=True), caplog.text,
+                    repr(job.to_persisted()), repr(state.get_translation('trans_1'))):
+        assert key not in exposed

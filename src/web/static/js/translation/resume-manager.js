@@ -10,6 +10,7 @@ import { StateManager } from '../core/state-manager.js';
 import { ApiClient } from '../core/api-client.js';
 import { MessageLogger } from '../ui/message-logger.js';
 import { DomHelpers } from '../ui/dom-helpers.js';
+import { ApiKeyUtils } from '../utils/api-key-utils.js';
 import { ProgressManager } from './progress-manager.js';
 import { TranslationTracker } from './translation-tracker.js';
 import { t, tHtml, getCurrentLocale, applyToDOM } from '../i18n/i18n.js';
@@ -213,6 +214,54 @@ function wireResumeOverrides(container) {
     });
 }
 
+/**
+ * Settings the job was started with, or null when the server has none.
+ * @param {string} translationId
+ * @returns {Promise<Object|null>}
+ */
+async function fetchJobConfig(translationId) {
+    try {
+        const { resumable_jobs: jobs = [] } = await ApiClient.getResumableJobs();
+        const job = jobs.find(j => j.translation_id === translationId);
+        return job?.config || (await ApiClient.getTranslationStatus(translationId)).config || null;
+    } catch {
+        return null;
+    }
+}
+
+const sameEndpoint = (a, b) =>
+    (a || '').trim().replace(/\/+$/, '') === (b || '').trim().replace(/\/+$/, '');
+
+/**
+ * Add the API key typed in the settings, saved or not, to the resume request:
+ * without it the server uses the key of `.env`, the one just refused.
+ *
+ * The key only goes to the provider it was typed for and, for `openai` (any
+ * compatible server), only to the endpoint shown next to it in the settings.
+ * @param {string} translationId
+ * @param {Object|null} overrides - Overrides picked in the "Change model" panel
+ * @returns {Promise<Object|null>} Overrides to send
+ */
+async function withTypedApiKey(translationId, overrides) {
+    if (overrides?.api_key) return overrides;
+
+    let provider = overrides?.llm_provider;
+    let endpoint = overrides?.llm_api_endpoint;
+    if (!provider || (provider === 'openai' && !endpoint)) {
+        const config = await fetchJobConfig(translationId);
+        provider = provider || config?.llm_provider;
+        endpoint = endpoint || config?.llm_api_endpoint;
+    }
+
+    const fieldId = ApiKeyUtils.getFieldIdForProvider(provider);
+    const typedKey = fieldId ? DomHelpers.getValue(fieldId).trim() : '';
+    if (!typedKey) return overrides;
+    if (provider === 'openai' && !sameEndpoint(endpoint, DomHelpers.getValue('openaiEndpoint'))) {
+        return overrides;
+    }
+    return { ...overrides, api_key: typedKey };
+}
+
 export const ResumeManager = {
     /**
      * Load and display resumable jobs
@@ -314,7 +363,8 @@ export const ResumeManager = {
             MessageLogger.addLog(t('translation:resuming_log', { id: translationId }));
             MessageLogger.showMessage(t('translation:resuming_msg'), 'info');
 
-            const data = await ApiClient.resumeJob(translationId, overrides);
+            const data = await ApiClient.resumeJob(
+                translationId, await withTypedApiKey(translationId, overrides));
 
             MessageLogger.showMessage(
                 t('translation:resume_success', { chunk: data.resume_from_chunk }),

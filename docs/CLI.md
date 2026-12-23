@@ -90,6 +90,8 @@ Without it, the `openai` and `nim` providers use their own endpoint below, read 
 | `--fix-terms-mode` | `smart` (default): the LLM rewrites only the sentences holding a match, so the correct term is inflected and agreement fixed. `literal`: case-preserving replacement with no LLM call; `*` wildcards are refused. |
 | `--fix-terms-scan` | With `--fix-terms`: count the matches per rule and print sample sentences, without writing anything or calling the LLM. A trailing `*` on a form (e.g. `Drakbrand*`) matches every word starting with it. |
 
+`--fix-terms` does not use `--glossary`, `--glossary-id`, `--auto-glossary`, `--custom-instruction`, `--auto-style` or `--tts`. Each one is ignored with a ⚠️ warning, or rejected with exit code 2 under `--strict`, and the selected preset or glossary is not checked. `TTS_ENABLED=true` in `.env` does not trigger either.
+
 ### TTS (Text-to-Speech)
 
 | Option | Description | Default |

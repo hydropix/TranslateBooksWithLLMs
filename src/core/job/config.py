@@ -799,7 +799,9 @@ class JobConfig:
             'text_cleanup': bool(getattr(args, 'text_cleanup', False)),
         }
         custom_instruction = getattr(args, 'custom_instruction', None)
-        if custom_instruction:
+        if custom_instruction and operation == OP_TERM_FIX:
+            notices.append("⚠️ --custom-instruction ignored with --fix-terms.")
+        elif custom_instruction:
             prompt_options['custom_instruction_file'] = custom_instruction
         glossary_file = getattr(args, 'glossary', None)
         glossary_id = getattr(args, 'glossary_id', None)
@@ -810,7 +812,9 @@ class JobConfig:
                 notices.append("⚠️ --glossary-id ignored with --fix-terms.")
             else:
                 prompt_options['glossary_id'] = glossary_id
-        if glossary_file and operation != OP_TERM_FIX:
+        if glossary_file and operation == OP_TERM_FIX:
+            notices.append("⚠️ --glossary ignored with --fix-terms.")
+        elif glossary_file:
             try:
                 from src.core.glossary.cli_loader import load_glossary_from_file
                 terms, metadata = load_glossary_from_file(glossary_file)
@@ -827,6 +831,9 @@ class JobConfig:
                 )
 
         want_glossary = bool(getattr(args, 'auto_glossary', False))
+        if want_glossary and operation == OP_TERM_FIX:
+            notices.append("⚠️ --auto-glossary ignored with --fix-terms.")
+            want_glossary = False
         if want_glossary and glossary_id is not None:
             notices.append("⚠️ --auto-glossary ignored: --glossary-id was provided.")
             want_glossary = False
@@ -847,12 +854,16 @@ class JobConfig:
             prompt_options['style_auto'] = True
 
         tts = None
-        if getattr(args, 'tts', False):
-            if operation == OP_TERM_FIX:
+        if operation == OP_TERM_FIX:
+            # Only the typed flag is reported: TTS_ENABLED in .env is a general
+            # default, not a request made for this command.
+            if getattr(args, 'tts', None):
                 notices.append("⚠️ --tts ignored with --fix-terms.")
-            else:
-                from src.tts.tts_config import TTSConfig
-                tts = TTSConfig.from_cli_args(args).to_dict()
+        else:
+            from src.tts.tts_config import TTSConfig
+            tts_config = TTSConfig.from_cli_args(args)
+            if tts_config.enabled:
+                tts = tts_config.to_dict()
 
         return cls(
             operation=operation,

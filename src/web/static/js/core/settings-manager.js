@@ -15,6 +15,7 @@
 import { ApiClient } from './api-client.js';
 import { DomHelpers } from '../ui/dom-helpers.js';
 import { MessageLogger } from '../ui/message-logger.js';
+import { browserTargetLanguage } from '../utils/browser-language.js';
 import { t } from '../i18n/i18n.js';
 
 // Storage configuration with versioning
@@ -334,9 +335,10 @@ export const SettingsManager = {
         if (prefs.lastSourceLanguage) {
             this._setLanguage('sourceLang', 'customSourceLang', prefs.lastSourceLanguage);
         }
-        if (prefs.lastTargetLanguage) {
-            this._setLanguage('targetLang', 'customTargetLang', prefs.lastTargetLanguage);
-        }
+        // No saved choice yet: start from the browser language. The server's
+        // saved preferences and DEFAULT_TARGET_LANGUAGE arrive later and win.
+        this._setLanguage('targetLang', 'customTargetLang',
+            prefs.lastTargetLanguage || browserTargetLanguage());
 
         // Apply API endpoints BEFORE setting provider (so models load with correct endpoint)
         if (prefs.lastApiEndpoint) {

@@ -418,3 +418,24 @@ class TestRouting:
         bad = tmp_path / "b.fb2"
         bad.write_bytes(b"<html><body>nope</body></html>")
         assert not handler._validate_fb2_file(bad).is_valid
+
+
+@pytest.mark.asyncio
+async def test_resume_of_a_state_cut_by_an_older_version(tmp_path, cm, fake_llm):
+    """Same text cut elsewhere: the state goes on with its own cuts."""
+    stop_after = {"n": 3}
+
+    def check_interruption():
+        return len(fake_llm) >= stop_after["n"]
+
+    await _run(tmp_path, _source_bytes(), cm=cm, job_id="job",
+               check_interruption=check_interruption)
+    first_pass = len(fake_llm)
+    stop_after["n"] = 10_000
+
+    _, out = await _run(tmp_path, _source_bytes(), cm=cm, job_id="job",
+                        check_interruption=check_interruption, max_tokens_per_chunk=60)
+    already_translated = re.findall(r"[A-Za-z' ,]{25,}", " ".join(fake_llm[:first_pass]))
+    sent_again = " ".join(fake_llm[first_pass:])
+    assert already_translated and not [t for t in already_translated if t in sent_again]
+    assert _texts(_tree(out.read_bytes()), "//fb:th[1]") == ["DATE"]

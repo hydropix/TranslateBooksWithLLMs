@@ -160,11 +160,12 @@ class DocxTranslationAdapter:
         Returns:
             Reconstructed HTML
         """
+        from src.core.chunking.reassembly import join_inline
         from src.core.epub.body_reassembly import escape_stray_markup
 
         preserver = context['preserver']
         # "<Fire Ball>" typed in the document is text, not a tag.
-        full_translated_text = escape_stray_markup(''.join(translated_chunks))
+        full_translated_text = escape_stray_markup(join_inline(translated_chunks))
         final_html = preserver.restore_tags(full_translated_text, structure_map)
         return final_html
 

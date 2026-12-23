@@ -9,6 +9,7 @@ import os
 import tempfile
 
 from src.config import DEFAULT_MODEL
+from src.core.chunking.reassembly import join_inline
 from src.core.epub.body_reassembly import escape_stray_markup
 from src.core.epub.chunk_refinement import refine_chunks
 from src.core.epub.placeholder_renumberer import globalize_chunks
@@ -24,7 +25,7 @@ from .client_setup import build_refine_client
 def _write_docx(converter, tag_preserver, refined_chunks, tag_map, metadata, output_filepath,
                 source_docx_path=None) -> None:
     """Rebuild the DOCX from refined chunks (GLOBAL placeholders) and write it."""
-    full_text = escape_stray_markup(''.join(refined_chunks))
+    full_text = escape_stray_markup(join_inline(refined_chunks))
     final_html = tag_preserver.restore_tags(full_text, tag_map)
     with tempfile.NamedTemporaryFile(mode='w', suffix='.docx', delete=False, encoding='utf-8') as tmp:
         tmp_path = tmp.name

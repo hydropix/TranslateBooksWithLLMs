@@ -83,9 +83,9 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
                        chunks, global_tag_map, log: Callable[[str, str], None]):
     """The saved partial state of this file, when it still describes it.
 
-    The fresh chunking is deterministic, so a state whose chunks or tag map
-    differ was written for another file (or another chunk size) and is not
-    replayed.
+    A state whose text or tag map differs was written for another file and is not
+    replayed. The cuts may differ (other version, other chunk size): the ones of
+    the state are used then.
     """
     if not (checkpoint_manager and translation_id):
         return None
@@ -93,8 +93,7 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
     if state is None:
         return None
     from src.core.common.plain_text_checkpoint import is_plain_text_state
-    same_chunks = [c.get('text') for c in state.chunks or []] == [c.get('text') for c in chunks]
-    if is_plain_text_state(state) or not same_chunks or state.global_tag_map != global_tag_map:
+    if is_plain_text_state(state) or not _same_text(state.chunks or [], chunks) or state.global_tag_map != global_tag_map:
         log("fb2_resume_ignored",
             "⚠️ Checkpoint does not match this FB2 file; starting over")
         return None
@@ -105,6 +104,7 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
 
 async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_manager,
                          max_retries: int, parallel_workers: int) -> Dict[str, Any]:
+    from src.core.chunking.reassembly import join_inline
     from src.core.epub.body_reassembly import escape_stray_markup
     from src.core.epub.chunk_loop import translate_chunks
     from src.core.epub.chunk_settings import ChunkLoopSettings
@@ -146,6 +146,7 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
     resume_state = _load_resume_state(ctx.checkpoint_manager, ctx.translation_id,
                                       file_href, chunks, global_tag_map, log)
     if resume_state is not None:
+        chunks = resume_state.chunks  # an older version may have cut the text elsewhere
         translated_chunks = list(resume_state.translated_chunks)
         start_index = resume_state.current_chunk_index
         chunk_statuses = resume_state.chunk_statuses
@@ -190,7 +191,7 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
 
         # "<Fire Ball>" typed in the book is text, not a tag.
         restored = preserver.restore_tags(
-            escape_stray_markup(''.join(translated_chunks)), global_tag_map)
+            escape_stray_markup(join_inline(translated_chunks)), global_tag_map)
         failed = apply_translations(document, split_translated_html(restored),
                                     bilingual=bilingual)
         if failed:
@@ -213,6 +214,15 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
     _drop_finished_state(ctx.checkpoint_manager, ctx.translation_id, file_href)
 
     return {'success': True, 'stats': stats.to_dict(), 'output_path': job.output_path}
+
+
+def _same_text(first: List[Dict[str, Any]], second: List[Dict[str, Any]]) -> bool:
+    """True when two lists of chunks cut the same text, wherever the cuts are."""
+    from src.core.epub.placeholder_renumberer import globalize_chunks
+
+    # Whitespace aside: a cut may drop some of it.
+    return (''.join(''.join(globalize_chunks(first)).split())
+            == ''.join(''.join(globalize_chunks(second)).split()))
 
 
 def _chunks_of_blocks(blocks: List[int], chunks: List[Dict[str, Any]],

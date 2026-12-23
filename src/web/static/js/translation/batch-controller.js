@@ -302,6 +302,7 @@ export const BatchController = {
     _leaveBatch() {
         StateManager.setState('translation.isBatchActive', false);
         StateManager.setState('translation.currentJob', null);
+        TranslationTracker.setQueueJob(null);
 
         const translateBtn = DomHelpers.getElement('translateBtn');
         if (translateBtn) {
@@ -383,6 +384,7 @@ export const BatchController = {
                 translationId: data.translation_id
             });
             TranslationTracker.registerOwnedJob(data.translation_id);
+            TranslationTracker.setQueueJob(data.translation_id);
 
             fileToTranslate.translationId = data.translation_id;
             updateFileStatusInList(fileToTranslate.name, 'Submitted', data.translation_id);

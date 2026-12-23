@@ -23,6 +23,9 @@ const STORAGE_VERSION = 1;
 const STORAGE_KEY_PREFIX = 'tbl_translation_state';
 const TRANSLATION_STATE_STORAGE_KEY = `${STORAGE_KEY_PREFIX}_v${STORAGE_VERSION}`;
 
+// Job on which the queue launched in this browser currently stands.
+const QUEUE_JOB_STORAGE_KEY = `tbl_queue_job_v${STORAGE_VERSION}`;
+
 // Statuses that end a job server-side. Only these can reset the UI to idle.
 const TERMINAL_STATUSES = new Set(['completed', 'partial', 'error', 'interrupted', 'rate_limited']);
 // Statuses of a job that is still being worked on server-side.
@@ -81,11 +84,46 @@ export const TranslationTracker = {
     _saveStateDebounceMs: 100,
 
     /**
+     * Id of the job the user's own queue is waiting for, or null. The next
+     * file only starts after this job: a job adopted from another browser, or
+     * resumed by hand, must never launch a queue nobody started.
+     * @type {string|null}
+     */
+    _queueJobId: null,
+
+    /**
+     * Remember the queue's current job, across a page reload too.
+     * @param {string|null} translationId - null when the queue is over
+     */
+    setQueueJob(translationId) {
+        if (this._queueJobId === translationId) return;
+        this._queueJobId = translationId;
+        try {
+            if (translationId) {
+                localStorage.setItem(QUEUE_JOB_STORAGE_KEY, translationId);
+            } else {
+                localStorage.removeItem(QUEUE_JOB_STORAGE_KEY);
+            }
+        } catch (error) {
+            console.warn('Failed to save the queue job:', error);
+        }
+    },
+
+    _restoreQueueJob() {
+        try {
+            this._queueJobId = localStorage.getItem(QUEUE_JOB_STORAGE_KEY) || null;
+        } catch (error) {
+            console.warn('Failed to restore the queue job:', error);
+        }
+    },
+
+    /**
      * Initialize translation tracker
      */
     async initialize() {
         // Clean up old storage versions
         this.cleanupOldStorageVersions();
+        this._restoreQueueJob();
 
         // Setup event listeners FIRST (they need to be ready before any state changes)
         this.setupEventListeners();
@@ -391,7 +429,8 @@ export const TranslationTracker = {
      * by FileUpload as 'Queued' entries of `files.toProcess`, and when the
      * restored job reports a terminal status, finishCurrentFileTranslation
      * dispatches `processNextFile`, which makes BatchController pick the next
-     * 'Queued' file.
+     * 'Queued' file. Only for a job of the queue launched here: see
+     * advanceQueueAfter.
      *
      * Closing or reloading the page does not interrupt the running job: it
      * keeps going on the server and is restored here on the next load.
@@ -839,8 +878,10 @@ export const TranslationTracker = {
         StateManager.setState('translation.currentJob', null);
 
         if (resultData.status === 'completed') {
-            this.processNextFileInQueue();
+            this.advanceQueueAfter(currentJob.translationId);
         } else if (resultData.status === 'interrupted') {
+            // The user stopped the queue: only Start launches it again.
+            if (currentJob.translationId === this._queueJobId) this.setQueueJob(null);
             MessageLogger.addLog(t('translation:batch_stopped_user_log'));
             this.resetUIToIdle();
         } else if (resultData.status === 'rate_limited') {
@@ -848,8 +889,22 @@ export const TranslationTracker = {
                 ? 'translation:batch_paused_access_log' : 'translation:batch_paused_log'));
             this.resetUIToIdle();
         } else {
-            this.processNextFileInQueue();
+            this.advanceQueueAfter(currentJob.translationId);
         }
+    },
+
+    /**
+     * Go on with the queue after a finished job, unless files are waiting in a
+     * queue that this job does not belong to: those wait for a click on Start.
+     * @param {string} translationId - Job that just finished
+     */
+    advanceQueueAfter(translationId) {
+        const filesToProcess = StateManager.getState('files.toProcess') || [];
+        if (translationId !== this._queueJobId && filesToProcess.some(f => f.status === 'Queued')) {
+            this.resetUIToIdle();
+            return;
+        }
+        this.processNextFileInQueue();
     },
 
     /**

@@ -68,6 +68,20 @@ class ReasoningEffortRejectedError(RateLimitError):
     pass
 
 
+class ProviderAccessError(RateLimitError):
+    """
+    Raised when the provider refuses the account itself: rejected API key or
+    exhausted credit, on every configured key. Each further request would
+    fail the same way, so the job pauses and can be resumed once fixed.
+
+    Subclasses RateLimitError for the same reason as
+    ReasoningEffortRejectedError: the engines already save the finished work
+    and let it through. The job runner tells them apart; this one is never
+    waited out, since time alone does not fix a key.
+    """
+    pass
+
+
 class LLMClientConfigError(ValueError):
     """
     Raised when an LLM client cannot be built from the given configuration:

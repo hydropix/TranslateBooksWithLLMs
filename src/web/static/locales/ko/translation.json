@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ 배치 번역이 정지되었습니다",
   "batch_stopped": "배치 번역이 정지되었습니다",
   "batch_paused_log": "⏸️ 배치 처리가 일시 중지되었습니다 (속도 제한). 아래 섹션에서 재개하세요.",
+  "batch_paused_access_log": "⏸️ 일괄 처리가 일시 중지되었습니다(API 키 거부 또는 크레딧 부족). 아래 섹션에서 재개하세요.",
   "batch_stopped_user_log": "🛑 사용자에 의해 배치 처리가 정지되었습니다.",
   "interrupt_before_clear_log": "🛑 파일을 지우기 전에 현재 번역을 중단하는 중...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}: 번역이 완료되었습니다!",
   "translation_interrupted_msg": "ℹ️ {{name}}: 번역이 중단되었습니다.",
   "translation_rate_limited_msg": "⏸️ {{name}}: 속도 제한으로 번역이 자동 일시 중지되었습니다. 준비되면 아래 재개 버튼을 사용하세요.",
+  "translation_access_refused_msg": "⏸️ {{name}}: 제공업체가 API 키를 거부했거나 크레딧이 없습니다. 번역이 일시 중지되었습니다. 문제를 해결한 후 아래 재개 버튼을 사용하세요.",
   "translation_error_msg": "❌ {{name}}: 오류 - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}: 어떤 부분도 번역되지 않았습니다(모델에 대한 모든 요청이 실패했습니다). 작업은 보존되며 재개 가능한 작업 목록에서 재개할 수 있습니다.",
   "translation_unknown_error": "알 수 없는 오류입니다.",

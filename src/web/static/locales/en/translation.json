@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ Batch translation stopped",
   "batch_stopped": "Batch translation stopped",
   "batch_paused_log": "⏸️ Batch processing paused (rate limited). Resume from the section below.",
+  "batch_paused_access_log": "⏸️ Batch processing paused (API key refused or no credit left). Resume from the section below.",
   "batch_stopped_user_log": "🛑 Batch processing stopped by user.",
   "interrupt_before_clear_log": "🛑 Interrupting current translation before clearing files...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}: Translation completed!",
   "translation_interrupted_msg": "ℹ️ {{name}}: Translation interrupted.",
   "translation_rate_limited_msg": "⏸️ {{name}}: Rate limited, translation auto-paused. Use the Resume button below when ready.",
+  "translation_access_refused_msg": "⏸️ {{name}}: the provider refused the API key or the account has no credit left. Translation paused; fix it, then use the Resume button below.",
   "translation_error_msg": "❌ {{name}}: Error - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}: no part could be translated (every request to the model failed). The job is kept and can be resumed from the resumable jobs list.",
   "translation_unknown_error": "Unknown error.",

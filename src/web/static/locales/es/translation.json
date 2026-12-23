@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ Lote de traducción detenido",
   "batch_stopped": "Lote de traducción detenido",
   "batch_paused_log": "⏸️ Procesamiento por lotes pausado (límite de tasa alcanzado). Reanúdalo desde la sección de abajo.",
+  "batch_paused_access_log": "⏸️ Procesamiento por lotes en pausa (clave API rechazada o sin crédito). Reanuda desde la sección de abajo.",
   "batch_stopped_user_log": "🛑 Procesamiento por lotes detenido por el usuario.",
   "interrupt_before_clear_log": "🛑 Interrumpiendo la traducción actual antes de limpiar archivos...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}: ¡Traducción completada!",
   "translation_interrupted_msg": "ℹ️ {{name}}: Traducción interrumpida.",
   "translation_rate_limited_msg": "⏸️ {{name}}: Límite de tasa alcanzado, traducción pausada automáticamente. Usa el botón Reanudar de abajo cuando estés listo.",
+  "translation_access_refused_msg": "⏸️ {{name}}: el proveedor rechaza la clave API o la cuenta no tiene crédito. Traducción en pausa; corrígelo y usa el botón Reanudar de abajo.",
   "translation_error_msg": "❌ {{name}}: Error - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}: no se pudo traducir ninguna parte (todas las solicitudes al modelo fallaron). El trabajo se conserva y puede reanudarse desde la lista de trabajos reanudables.",
   "translation_unknown_error": "Error desconocido.",

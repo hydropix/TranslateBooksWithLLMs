@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ 批量翻译已停止",
   "batch_stopped": "批量翻译已停止",
   "batch_paused_log": "⏸️ 批量处理已暂停（速率受限）。请从下方区域恢复。",
+  "batch_paused_access_log": "⏸️ 批量处理已暂停（API 密钥被拒绝或余额不足）。请从下方区域恢复。",
   "batch_stopped_user_log": "🛑 批量处理已被用户停止。",
   "interrupt_before_clear_log": "🛑 在清除文件前正在中断当前翻译...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}：翻译已完成！",
   "translation_interrupted_msg": "ℹ️ {{name}}：翻译已中断。",
   "translation_rate_limited_msg": "⏸️ {{name}}：速率受限，翻译已自动暂停。准备就绪后请使用下方的恢复按钮。",
+  "translation_access_refused_msg": "⏸️ {{name}}：提供商拒绝了 API 密钥，或账户余额不足。翻译已暂停；解决后请使用下方的恢复按钮。",
   "translation_error_msg": "❌ {{name}}：错误 - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}：没有任何部分被翻译（对模型的所有请求均失败）。任务已保留，可在可恢复任务列表中继续。",
   "translation_unknown_error": "未知错误。",

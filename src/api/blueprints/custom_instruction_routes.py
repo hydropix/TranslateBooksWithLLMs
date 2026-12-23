@@ -34,7 +34,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from src.api.blueprints.config_routes import get_config_path
 from src.api.services.credential_guard import guard_request_credentials, server_default_endpoint
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ProviderAccessError, RateLimitError
 from src.core.style.assembler import assemble_instructions
 from src.core.style.extractor import extract_style
 from src.core.style.lint import lint_instruction
@@ -677,6 +677,9 @@ def _extract_style_events(
             "per_file": per_file_meta,
         }}
 
+    except ProviderAccessError as e:
+        logger.warning(f"Provider access refused while extracting style: {e}")
+        yield _error(502, {"error": str(e), "provider": e.provider})
     except RateLimitError as e:
         logger.warning(
             f"Rate limited while extracting style: "

@@ -6,7 +6,7 @@ import pytest
 
 from src.core.job import JobConfig, JobResult, JobStatus, OP_REFINE
 from src.core.job.runner import JobRunner, JobSinks
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ProviderAccessError, RateLimitError
 from src.core.llm.provider_config import ProviderConfig
 from src.persistence.checkpoint_manager import CheckpointManager
 
@@ -216,6 +216,24 @@ def test_rate_limit_pause_keeps_the_job_resumable(env):
     assert result.status is JobStatus.RATE_LIMITED
     assert sinks.rate_limited and "Rate limited by poe" in sinks.rate_limited
     assert _status(manager, 'cli_p') == 'interrupted'
+
+
+def test_refused_key_pauses_even_with_auto_resume(env):
+    tmp_path, source, manager = env
+    attempts = []
+
+    async def translate_file(job, ctx):
+        attempts.append(1)
+        raise ProviderAccessError("Poe refused the request, invalid API key", provider="poe")
+
+    sinks = RecordingSinks()
+    job = _job(tmp_path, source, auto_pause_on_rate_limit=False)
+    result = asyncio.run(JobRunner(job, translation_id='cli_k', checkpoint_manager=manager,
+                                   sinks=sinks, engines={'translate_file': translate_file}).run())
+    assert attempts == [1]
+    assert result.status is JobStatus.RATE_LIMITED
+    assert "invalid API key" in sinks.rate_limited and "Rate limited" not in sinks.rate_limited
+    assert _status(manager, 'cli_k') == 'interrupted'
 
 
 def test_failure_sets_a_terminal_status(env):

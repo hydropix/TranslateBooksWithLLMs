@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ バッチ翻訳を停止しました",
   "batch_stopped": "バッチ翻訳を停止しました",
   "batch_paused_log": "⏸️ バッチ処理を一時停止しました (レート制限)。下のセクションから再開してください。",
+  "batch_paused_access_log": "⏸️ バッチ処理を一時停止しました（API キーの拒否または残高不足）。下のセクションから再開できます。",
   "batch_stopped_user_log": "🛑 ユーザーによってバッチ処理が停止されました。",
   "interrupt_before_clear_log": "🛑 ファイルをクリアする前に現在の翻訳を中断しています...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}: 翻訳が完了しました!",
   "translation_interrupted_msg": "ℹ️ {{name}}: 翻訳が中断されました。",
   "translation_rate_limited_msg": "⏸️ {{name}}: レート制限のため、翻訳を自動的に一時停止しました。準備ができたら下の再開ボタンを使用してください。",
+  "translation_access_refused_msg": "⏸️ {{name}}: プロバイダーが API キーを拒否したか、残高がありません。翻訳を一時停止しました。修正してから下の再開ボタンを使用してください。",
   "translation_error_msg": "❌ {{name}}: エラー - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}: どの部分も翻訳できませんでした（モデルへのリクエストがすべて失敗しました）。ジョブは保持されており、再開可能なジョブの一覧から再開できます。",
   "translation_unknown_error": "不明なエラーです。",

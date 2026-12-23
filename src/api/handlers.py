@@ -287,7 +287,12 @@ class WebJobSinks(JobSinks):
         if os.path.exists(output_path) and status in ('completed', 'interrupted', 'partial'):
             self._socket_event('file_list_changed', {'reason': status, 'filename': job.output_filename})
 
-    def job_rate_limited(self, job, message):
+    def job_access_refused(self, job, message):
+        # Same wire status as a rate-limit pause (queue stopped, job resumable);
+        # the code lets the UI name the real cause.
+        self.job_rate_limited(job, message, error_code='provider_access')
+
+    def job_rate_limited(self, job, message, error_code=None):
         if not self._exists():
             return
         tid = self.translation_id
@@ -296,7 +301,8 @@ class WebJobSinks(JobSinks):
         self._emit({
             'status': 'rate_limited',
             'log': message,
-            'result': self.state.get_translation_field(tid, 'result') or "Translation paused (rate limited)",
+            'result': self.state.get_translation_field(tid, 'result') or "Translation paused",
+            **({'error_code': error_code} if error_code else {}),
         })
         self._socket_event('checkpoint_created', {
             'translation_id': tid, 'status': 'rate_limited', 'message': message,

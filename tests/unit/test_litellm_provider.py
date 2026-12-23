@@ -339,7 +339,6 @@ FakeTimeout = _fake_litellm_exception("Timeout", status_code=408)
 @pytest.mark.parametrize(
     "exc",
     [
-        FakeAuthenticationError("Incorrect API key provided"),
         FakePermissionDeniedError("Key lacks access to this model"),
         FakeNotFoundError("Model gpt-nope does not exist"),
         FakeBadRequestError("Invalid value for 'temperature'"),
@@ -358,21 +357,24 @@ async def test_non_transient_errors_fail_fast(litellm_stub, no_sleep, exc):
 
 
 @pytest.mark.asyncio
-async def test_non_transient_error_does_not_rotate_keys(litellm_stub, no_sleep):
-    """A bad key in a pool is not a rate limit: no rotation, no retry."""
+async def test_refused_keys_are_each_tried_once(litellm_stub, no_sleep):
+    """A bad key is dropped for the next one; once none is left, the job stops."""
+    from src.core.llm.exceptions import ProviderAccessError
     from src.core.llm.providers.litellm import LiteLLMProvider
 
     litellm_stub.acompletion.side_effect = FakeAuthenticationError("invalid x-api-key")
 
     provider = LiteLLMProvider(model="anthropic/claude-haiku-4-5", api_key="k1,k2")
-    assert await provider.generate("Hello") is None
-    assert litellm_stub.acompletion.call_count == 1
+    with pytest.raises(ProviderAccessError):
+        await provider.generate("Hello")
+    assert litellm_stub.acompletion.call_count == 2
 
 
 @pytest.mark.asyncio
 async def test_generic_api_error_with_client_status_fails_fast(litellm_stub, no_sleep):
     """LiteLLM's catch-all APIError carries the provider status: a 4xx on it
-    is the request's fault and is not retried either."""
+    is not retried either, and a 402 stops the job."""
+    from src.core.llm.exceptions import ProviderAccessError
     from src.core.llm.providers.litellm import LiteLLMProvider
 
     exc = FakeAPIError("Payment required")
@@ -380,7 +382,8 @@ async def test_generic_api_error_with_client_status_fails_fast(litellm_stub, no_
     litellm_stub.acompletion.side_effect = exc
 
     provider = LiteLLMProvider(model="openai/gpt-4o", api_key="k")
-    assert await provider.generate("Hello") is None
+    with pytest.raises(ProviderAccessError):
+        await provider.generate("Hello")
     assert litellm_stub.acompletion.call_count == 1
 
 

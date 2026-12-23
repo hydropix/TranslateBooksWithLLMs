@@ -686,10 +686,14 @@ export const TranslationTracker = {
             );
             this.updateActiveTranslationsState();
         } else if (data.status === 'rate_limited') {
+            // `provider_access`: paused too, but because the provider refused
+            // the API key or the account has no credit left.
+            const refused = data.error_code === 'provider_access';
             MessageLogger.resetProgressTracking();
             this.finishCurrentFileTranslation(
-                t('translation:translation_rate_limited_msg', { name: currentFile.name }),
-                'info',
+                t(refused ? 'translation:translation_access_refused_msg' : 'translation:translation_rate_limited_msg',
+                    { name: currentFile.name }),
+                refused ? 'error' : 'info',
                 data
             );
             this.updateActiveTranslationsState();
@@ -813,7 +817,7 @@ export const TranslationTracker = {
             currentFile.name,
             resultData.status === 'completed' ? 'Completed' :
             resultData.status === 'partial' ? 'Partial' :
-            resultData.status === 'interrupted' ? 'Interrupted' :
+            resultData.status === 'interrupted' || resultData.error_code === 'provider_access' ? 'Interrupted' :
             resultData.status === 'rate_limited' ? 'Rate Limited' : 'Error'
         );
 
@@ -844,7 +848,8 @@ export const TranslationTracker = {
             MessageLogger.addLog(t('translation:batch_stopped_user_log'));
             this.resetUIToIdle();
         } else if (resultData.status === 'rate_limited') {
-            MessageLogger.addLog(t('translation:batch_paused_log'));
+            MessageLogger.addLog(t(resultData.error_code === 'provider_access'
+                ? 'translation:batch_paused_access_log' : 'translation:batch_paused_log'));
             this.resetUIToIdle();
         } else {
             this.processNextFileInQueue();

@@ -51,6 +51,7 @@
   "batch_stopped_log": "⏹️ Stapelübersetzung angehalten",
   "batch_stopped": "Stapelübersetzung angehalten",
   "batch_paused_log": "⏸️ Stapelverarbeitung pausiert (Ratenbegrenzung). Im Abschnitt unten fortsetzen.",
+  "batch_paused_access_log": "⏸️ Stapelverarbeitung pausiert (API-Schlüssel abgelehnt oder Guthaben aufgebraucht). Setzen Sie sie im Abschnitt unten fort.",
   "batch_stopped_user_log": "🛑 Stapelverarbeitung vom Benutzer angehalten.",
   "interrupt_before_clear_log": "🛑 Aktuelle Übersetzung wird vor dem Leeren der Dateien abgebrochen...",
 
@@ -103,6 +104,7 @@
   "translation_completed_msg": "✅ {{name}}: Übersetzung abgeschlossen!",
   "translation_interrupted_msg": "ℹ️ {{name}}: Übersetzung abgebrochen.",
   "translation_rate_limited_msg": "⏸️ {{name}}: Ratenbegrenzung, Übersetzung automatisch pausiert. Nutzen Sie die Schaltfläche „Fortsetzen“ unten, wenn Sie bereit sind.",
+  "translation_access_refused_msg": "⏸️ {{name}}: Der Anbieter lehnt den API-Schlüssel ab oder das Guthaben ist aufgebraucht. Übersetzung pausiert; beheben Sie das und nutzen Sie dann die Schaltfläche „Fortsetzen“ unten.",
   "translation_error_msg": "❌ {{name}}: Fehler - {{error}}",
   "translation_nothing_translated_msg": "❌ {{name}}: Kein Teil konnte übersetzt werden (alle Anfragen an das Modell sind fehlgeschlagen). Der Auftrag bleibt erhalten und kann aus der Liste der fortsetzbaren Aufträge fortgesetzt werden.",
   "translation_unknown_error": "Unbekannter Fehler.",

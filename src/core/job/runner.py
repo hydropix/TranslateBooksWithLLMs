@@ -138,6 +138,10 @@ class JobSinks:
     def job_rate_limited(self, job: JobConfig, message: str) -> None:
         """Terminal for this run: paused on a rate limit, resumable."""
 
+    def job_access_refused(self, job: JobConfig, message: str) -> None:
+        """Terminal for this run: paused on a refused key or no credit, resumable."""
+        self.job_rate_limited(job, message)
+
     def job_option_rejected(self, job: JobConfig, message: str) -> None:
         """Terminal for this run: a strict job's option could not be applied."""
 
@@ -211,7 +215,9 @@ class JobRunner:
 
     async def run(self) -> JobResult:
         from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
-        from src.core.llm.exceptions import RateLimitError, ReasoningEffortRejectedError
+        from src.core.llm.exceptions import (
+            ProviderAccessError, RateLimitError, ReasoningEffortRejectedError,
+        )
         from src.core.llm.policy import (
             begin_job_retry_policy, end_job_retry_policy, strict_reasoning_effort,
         )
@@ -233,6 +239,8 @@ class JobRunner:
                     return await self._finalize(result)
                 except ReasoningEffortRejectedError:
                     raise
+                except ProviderAccessError as e:
+                    return self._pause_on_refused_access(e)
                 except RateLimitError as e:
                     if await self._should_auto_resume(e):
                         continue
@@ -604,10 +612,19 @@ class JobRunner:
         retry_msg = f" Retry suggested after ~{error.retry_after}s." if error.retry_after else ""
         message = (f"⏸️ Rate limited by {provider_name}.{retry_msg} Translation auto-paused, "
                    f"you can resume when ready.")
-        self.sinks.log("rate_limit_auto_pause", message)
+        return self._pause("rate_limit_auto_pause", message, self.sinks.job_rate_limited)
+
+    def _pause_on_refused_access(self, error) -> JobResult:
+        """Never auto-resumed: the user has to fix the key or the credit first."""
+        message = (f"⏸️ {error} Translation paused, the finished work is saved. Fix the API key "
+                   f"or the credit, or pick another provider, then resume.")
+        return self._pause("provider_access_refused", message, self.sinks.job_access_refused)
+
+    def _pause(self, event: str, message: str, report: Callable[[JobConfig, str], None]) -> JobResult:
+        self.sinks.log(event, message)
         self._mark('mark_interrupted')
         self.sinks.emit_stats({'elapsed_time': time.time() - self._started_at})
-        self.sinks.job_rate_limited(self.job, message)
+        report(self.job, message)
         return JobResult(status=JobStatus.RATE_LIMITED, output_path=self.job.output_path,
                          error=message, stats=self.sinks.current_stats())
 

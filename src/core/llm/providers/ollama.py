@@ -131,6 +131,7 @@ class OllamaProvider(LLMProvider):
         cache = get_thinking_cache()
         cached = cache.get(self.model, self.api_endpoint)
         if cached:
+            self._supports_think_param = cache.supports_think_param(self.model, self.api_endpoint)
             if self.log_callback:
                 self.log_callback("info", f"[MODEL] {self.model}: {cached.value} (from cache)")
             return cached
@@ -159,11 +160,7 @@ class OllamaProvider(LLMProvider):
                 thinks_when_enabled = field_true or tags_true
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 400:
-                    # Model doesn't support think param
-                    self._supports_think_param = False
-                    if thinks_without_param:
-                        return ThinkingBehavior.UNCONTROLLABLE
-                    return ThinkingBehavior.STANDARD
+                    return self._classify_without_think_param(thinks_without_param)
                 raise
 
             # Test 3: With think=false (can we disable thinking?)
@@ -172,10 +169,7 @@ class OllamaProvider(LLMProvider):
                 thinks_when_disabled = field_false or tags_false
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 400:
-                    self._supports_think_param = False
-                    if thinks_without_param:
-                        return ThinkingBehavior.UNCONTROLLABLE
-                    return ThinkingBehavior.STANDARD
+                    return self._classify_without_think_param(thinks_without_param)
                 raise
 
             # Classify based on test results
@@ -206,6 +200,13 @@ class OllamaProvider(LLMProvider):
             elif self._known_controllable:
                 return ThinkingBehavior.CONTROLLABLE
             return ThinkingBehavior.STANDARD
+
+    def _classify_without_think_param(self, thinks: bool) -> ThinkingBehavior:
+        """Class of a model whose server refuses "think" (HTTP 400), cached like the others."""
+        self._supports_think_param = False
+        behavior = ThinkingBehavior.UNCONTROLLABLE if thinks else ThinkingBehavior.STANDARD
+        get_thinking_cache().set(self.model, behavior, False, self.api_endpoint)
+        return behavior
 
     def _show_thinking_warning(self):
         """Log a warning for uncontrollable thinking models."""

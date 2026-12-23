@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Set, Optional, Iterable, Union
 from dataclasses import dataclass
 
+from src.utils.text_decoding import UnknownTextEncodingError, read_text_file
+
 logger = logging.getLogger(__name__)
 
 
@@ -476,9 +478,8 @@ class SecureFileHandler:
             
             # Check encoding validity
             try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    f.read()
-            except UnicodeDecodeError:
+                read_text_file(file_path)
+            except UnknownTextEncodingError:
                 warnings.append("File encoding may not be UTF-8")
             
             return FileValidationResult(is_valid=True, warnings=warnings)
@@ -555,8 +556,7 @@ class SecureFileHandler:
         
         try:
             # Read file content
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
+            content = read_text_file(file_path, errors='ignore')
             
             # Check if file is empty
             if not content.strip():
@@ -565,16 +565,11 @@ class SecureFileHandler:
                     error_message="Empty SRT file not allowed"
                 )
             
-            # Check for basic SRT structure (number, timecode, text)
-            # Look for at least one subtitle pattern
+            # Accept what the translation can read: at least one subtitle
             import re
-            srt_pattern = re.compile(
-                r'\d+\s*\n'  # Subtitle number
-                r'\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}',  # Timecode
-                re.MULTILINE
-            )
-            
-            if not srt_pattern.search(content):
+            from src.core.srt_processor import SRTProcessor
+
+            if not SRTProcessor().validate_srt(content):
                 return FileValidationResult(
                     is_valid=False,
                     error_message="Invalid SRT format: no valid subtitle patterns found"
@@ -582,9 +577,8 @@ class SecureFileHandler:
             
             # Check encoding validity
             try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    f.read()
-            except UnicodeDecodeError:
+                read_text_file(file_path)
+            except UnknownTextEncodingError:
                 warnings.append("SRT file encoding may not be UTF-8")
             
             # Count subtitles

@@ -3,8 +3,9 @@ SRT Adapter for the generic translation system.
 Handles SRT subtitle file format with local index renumbering.
 """
 
-import re
 from typing import List, Dict, Any, Optional
+
+from src.utils.text_decoding import read_text_file
 
 from .format_adapter import FormatAdapter
 from .translation_unit import TranslationUnit
@@ -34,10 +35,10 @@ class SrtAdapter(FormatAdapter):
             self.processor = SRTProcessor()
 
             # Read and parse SRT
-            with open(self.input_file_path, 'r', encoding='utf-8') as f:
-                content = f.read()
+            content = read_text_file(self.input_file_path)
 
             self.subtitles = self.processor.parse_srt(content)
+            self.warnings = list(self.processor.parse_warnings)
 
             if not self.subtitles:
                 return False
@@ -115,11 +116,12 @@ class SrtAdapter(FormatAdapter):
         return units
 
     def validate_unit_translation(self, unit_id: str, translated_content: str) -> Optional[str]:
-        """Check that every expected [N] index marker is present.
+        """Check that every cue got its own translation out of the answer.
 
-        Only markers of subtitles with non-empty source text are required:
-        the LLM legitimately drops markers of empty cues. Returns a feedback
-        message listing the missing markers, or None when complete.
+        The answer is read exactly as save_unit_translation will read it, so a
+        marker that is there but empty, or glued inside another cue, counts as
+        missing. Cues without a letter or digit ("♪", "...") are not required.
+        Returns a feedback message listing the missing markers, or None.
         """
         try:
             block_idx = int(unit_id.split('_')[1])
@@ -128,12 +130,14 @@ class SrtAdapter(FormatAdapter):
             return None
 
         local_to_global = unit.metadata['local_to_global']
-        expected = {
+        extracted = self.processor.extract_block_translations_with_remapping(
+            translated_content, local_to_global
+        )
+        missing = sorted(
             local_idx for local_idx, global_idx in local_to_global.items()
-            if self.subtitles[global_idx].get('text', '').strip()
-        }
-        found = {int(m.group(1)) for m in re.finditer(r'\[(\d+)\]', translated_content)}
-        missing = sorted(expected - found)
+            if any(ch.isalnum() for ch in self.subtitles[global_idx].get('text', ''))
+            and not extracted.get(global_idx, '').strip()
+        )
         if missing:
             markers = ', '.join(f'[{n}]' for n in missing)
             return f"missing subtitle index markers: {markers}"
@@ -244,11 +248,23 @@ class SrtAdapter(FormatAdapter):
     async def resume_from_checkpoint(self, checkpoint_data: Dict[str, Any]) -> int:
         """Restore translations from checkpoint."""
         try:
+            units = self.get_translation_units()
+
             # Restore translations from completed chunks
             for chunk_data in checkpoint_data.get('chunks', []):
                 if chunk_data.get('status') == 'completed':
                     metadata = chunk_data.get('chunk_data', {})
                     translated_text = chunk_data.get('translated_text', '')
+
+                    stored_source = chunk_data.get('original_text')
+                    index = chunk_data.get('chunk_index', metadata.get('block_index', -1))
+                    if stored_source is not None and 0 <= index < len(units):
+                        # Only restore onto the same source block, at the cue
+                        # positions of this parse: an older version may have
+                        # read fewer cues from the file.
+                        if units[index].content != stored_source:
+                            continue
+                        metadata = units[index].metadata
 
                     if 'local_to_global' in metadata and translated_text:
                         # Extract translations from stored text

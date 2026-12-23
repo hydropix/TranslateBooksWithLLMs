@@ -1,65 +1,102 @@
 import re
-from typing import List, Dict, Tuple
+from typing import Dict, List, Optional, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
 
 
+# One end of a cue's timing. Players accept more than the canonical
+# "00:00:01,000", so the parser does too: "." for ",", a one-digit hour, no
+# hour at all, no milliseconds.
+_TIME = r'(?:(\d{1,3})\s*:\s*)?(\d{1,2})\s*:\s*(\d{1,2})(?:\s*[,.]\s*(\d{1,3}))?'
+_TIMING_LINE_RE = re.compile(rf'^\s*{_TIME}\s*--?>\s*{_TIME}(?=\s|$)(.*)$')
+# What may follow the timing: "X1:40 X2:600", "position:50%". Anything else on
+# the line is the cue's text.
+_CUE_SETTINGS_RE = re.compile(r'^(?:\s*\w+:\S+)*\s*$')
+
+# The attribution lines reconstruct_srt() adds after the last cue.
+_SIGNATURE_RE = re.compile(r'\n# Translated with [^\n]*\n# [^\n]*\s*\Z')
+
+
+def _canonical_time(hours, minutes, seconds, millis) -> str:
+    return f"{(hours or '0').zfill(2)}:{minutes.zfill(2)}:{seconds.zfill(2)},{(millis or '0').zfill(3)}"
+
+
 class SRTProcessor:
     def __init__(self):
-        self.subtitle_pattern = re.compile(
-            r'(\d+)\s*\n'
-            r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\s*\n'
-            r'((?:(?!\n\n|\n\d+\s*\n).*\n?)*)',
-            re.MULTILINE
-        )
+        # What the last parse_srt() could not read as a cue, for the log.
+        self.parse_warnings: List[str] = []
 
     def parse_srt(self, content: str) -> List[Dict[str, str]]:
-        subtitles = []
+        """Read the cues of an SRT file.
+
+        A cue starts at its timing line and runs to the next one, so a missing
+        number, a missing blank line between two cues or a blank line inside a
+        cue costs no text. Whatever does not belong to a cue is listed in
+        ``parse_warnings``.
+        """
+        self.parse_warnings = []
 
         # A UTF-8 BOM read as text would glue U+FEFF to the first cue number.
         content = content.lstrip('\ufeff')
-
         content = content.replace('\r\n', '\n').replace('\r', '\n')
-        if not content.endswith('\n'):
-            content += '\n'
+        lines = _SIGNATURE_RE.sub('\n', content).split('\n')
 
-        # A blank line that holds spaces or tabs still ends a cue when the next
-        # cue header follows; inside cue text it stays text
-        blocks = re.split(
-            r'\n\n|\n[ \t]+\n(?=\s*\d+[ \t]*\n\s*\d{2}:\d{2}:\d{2},\d{3}\s*-->)',
-            content,
-        )
+        timings = [(i, m) for i, m in enumerate(map(_TIMING_LINE_RE.match, lines)) if m]
 
-        for block in blocks:
-            block = block.strip()
-            if not block:
-                continue
+        def number_line(line_index: int) -> Optional[int]:
+            """Line of the cue number that goes with the timing on ``line_index``."""
+            i = line_index - 1
+            while i >= 0 and not lines[i].strip():
+                i -= 1
+            if i < 0 or not lines[i].strip().isdecimal():
+                return None
+            # Past a blank line, a number that ends a text is part of that text.
+            if i < line_index - 1 and i > 0 and lines[i - 1].strip():
+                return None
+            return i
 
-            lines = block.split('\n')
-            if len(lines) < 3:
-                continue
+        def first_line(line_index: int) -> int:
+            """First line of the cue whose timing is on ``line_index``."""
+            number_at = number_line(line_index)
+            return line_index if number_at is None else number_at
 
-            number = lines[0].strip()
-            if not number.isdigit():
-                continue
+        subtitles: List[Dict[str, str]] = []
+        header_end = first_line(timings[0][0]) if timings else len(lines)
+        ignored = [line.strip() for line in lines[:header_end] if line.strip()]
+        if ignored:
+            self.parse_warnings.append(
+                f"{len(ignored)} line(s) before the first subtitle are not part of any "
+                f"subtitle and are left out, starting with: {ignored[0][:60]!r}")
 
-            timecode_match = re.match(r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})', lines[1])
-            if not timecode_match:
-                continue
-            start_time, end_time = timecode_match.groups()
+        for position, (line_index, match) in enumerate(timings):
+            number_at = number_line(line_index)
+            if number_at is not None:
+                number = lines[number_at].strip()
+            else:
+                number = str(int(subtitles[-1]['number']) + 1) if subtitles else '1'
 
-            text_lines = lines[2:]
-            text = '\n'.join(text_lines)
+            end = first_line(timings[position + 1][0]) if position + 1 < len(timings) else len(lines)
+            text_lines = lines[line_index + 1:end]
+            trailing = match.group(9)
+            if not _CUE_SETTINGS_RE.match(trailing):
+                text_lines.insert(0, trailing.strip())
+            while text_lines and not text_lines[0].strip():
+                text_lines.pop(0)
+            text = '\n'.join(text_lines).rstrip()
 
-            subtitle = {
+            for line in text_lines:
+                if '-->' in line:
+                    self.parse_warnings.append(
+                        f"Unreadable timing kept as text in subtitle {number}: {line.strip()[:60]!r}")
+
+            subtitles.append({
                 'number': number,
-                'start_time': start_time,
-                'end_time': end_time,
+                'start_time': _canonical_time(*match.group(1, 2, 3, 4)),
+                'end_time': _canonical_time(*match.group(5, 6, 7, 8)),
                 'text': text,
                 'original_text': text
-            }
-            subtitles.append(subtitle)
+            })
 
         logger.info(f"Parsed {len(subtitles)} subtitles from SRT file")
         return subtitles
@@ -102,7 +139,7 @@ class SRTProcessor:
         return '\n'.join(srt_content)
 
     def validate_srt(self, content: str) -> bool:
-        return bool(self.subtitle_pattern.search(content))
+        return bool(self.parse_srt(content))
 
     def merge_multiline_subtitles(self, subtitles: List[Dict[str, str]],
                                   max_chars: int = 100) -> List[Dict[str, str]]:
@@ -156,9 +193,8 @@ class SRTProcessor:
         for i, subtitle in enumerate(subtitles):
             text = subtitle.get('text', '').strip()
 
+            # A cue without text stays in the file, but there is nothing to send.
             if not text:
-                if current_block:
-                    current_block.append(subtitle)
                 continue
 
             text_length = len(text)
@@ -179,54 +215,6 @@ class SRTProcessor:
 
         logger.info(f"Grouped {len(subtitles)} subtitles into {len(blocks)} blocks")
         return blocks
-
-    def extract_block_translations(self, translated_text: str, block_indices: List[int]) -> Dict[int, str]:
-        """
-        Extract translations from a block with GLOBAL indices.
-        This is the legacy method that expects global indices in the translated text.
-
-        Args:
-            translated_text: Translated text with [N] markers using global indices
-            block_indices: List of global indices
-
-        Returns:
-            Dictionary mapping global indices to translated text
-        """
-        translations = {}
-
-        preprocessed_text = self._fix_multiple_indices_on_same_line(translated_text)
-        preprocessed_text = self._fix_missing_indices(preprocessed_text, block_indices)
-
-        lines = preprocessed_text.strip().split('\n')
-        current_index = None
-        current_text_lines = []
-
-        for line in lines:
-            index_match = re.match(r'^\[(\d+)\](.*)$', line)
-
-            if index_match:
-                if current_index is not None and current_text_lines:
-                    translations[current_index] = '\n'.join(current_text_lines).strip()
-
-                current_index = int(index_match.group(1))
-                remaining_text = index_match.group(2).strip()
-
-                if remaining_text:
-                    current_text_lines = [remaining_text]
-                else:
-                    current_text_lines = []
-            else:
-                if current_index is not None:
-                    current_text_lines.append(line)
-
-        if current_index is not None and current_text_lines:
-            translations[current_index] = '\n'.join(current_text_lines).strip()
-
-        missing_indices = set(block_indices) - set(translations.keys())
-        if missing_indices:
-            logger.warning(f"Missing translations for indices: {missing_indices}")
-
-        return translations
 
     def extract_block_translations_with_remapping(
         self,
@@ -262,7 +250,8 @@ class SRTProcessor:
         # Get expected local indices
         expected_local_indices = list(local_to_global.keys())
 
-        preprocessed_text = self._fix_multiple_indices_on_same_line(translated_text)
+        preprocessed_text = self._fix_multiple_indices_on_same_line(translated_text, expected_local_indices)
+        preprocessed_text = self._split_glued_markers(preprocessed_text, expected_local_indices)
         preprocessed_text = self._fix_missing_indices(preprocessed_text, expected_local_indices)
 
         lines = preprocessed_text.strip().split('\n')
@@ -272,7 +261,8 @@ class SRTProcessor:
         for line in lines:
             index_match = re.match(r'^\[(\d+)\](.*)$', line)
 
-            if index_match:
+            # "[1999]" is subtitle text: no cue of the block has that index
+            if index_match and int(index_match.group(1)) in local_to_global:
                 # Save previous subtitle if any
                 if current_local_index is not None and current_text_lines:
                     # Map local index to global index
@@ -298,6 +288,9 @@ class SRTProcessor:
             if global_index is not None:
                 translations[global_index] = '\n'.join(current_text_lines).strip()
 
+        # An empty entry is a missing one: it must not blank the source cue.
+        translations = {idx: text for idx, text in translations.items() if text}
+
         # Check for missing translations using global indices
         expected_global_indices = set(local_to_global.values())
         missing_global_indices = expected_global_indices - set(translations.keys())
@@ -306,14 +299,42 @@ class SRTProcessor:
 
         return translations
 
-    def _fix_multiple_indices_on_same_line(self, text: str) -> str:
-        pattern = r'(\S.*?)\s+(\[\d+\])'
+    def _fix_multiple_indices_on_same_line(self, text: str, expected_indices: List[int]) -> str:
+        if not expected_indices:
+            return text
+        pattern = r'(\S.*?)\s+(\[(?:' + '|'.join(map(str, expected_indices)) + r')\])'
         result = re.sub(pattern, r'\1\n\2', text)
 
         if result != text:
             logger.info(f"Fixed multiple indices on same line - separated indices onto new lines")
 
         return result
+
+    @staticmethod
+    def _split_glued_markers(text: str, expected_indices: List[int]) -> str:
+        """Put each marker glued to the previous cue ("[0]Hello.[1]Bye.") on its own line.
+
+        Only a marker that is missing at the start of a line and directly
+        follows the one before it is moved: any other "[3]" is subtitle text.
+        """
+        def markers():
+            return {int(n) for n in re.findall(r'^\[(\d+)\]', text, re.MULTILINE)}
+
+        found = markers()
+        ordered = sorted(expected_indices)
+        if ordered and ordered[0] not in found:
+            # Something glued before the very first marker: "<answer>[0]Hello."
+            text = text.replace(f'[{ordered[0]}]', f'\n[{ordered[0]}]', 1)
+            found = markers()
+        for index in ordered:
+            if index in found or index - 1 not in found:
+                continue
+            text, moved = re.subn(
+                rf'^(\[{index - 1}\].*?)(\[{index}\])', r'\1\n\2', text,
+                count=1, flags=re.MULTILINE | re.DOTALL)
+            if moved:
+                found.add(index)
+        return text
 
     def _fix_missing_indices(self, text: str, expected_indices: List[int]) -> str:
         lines = text.strip().split('\n')

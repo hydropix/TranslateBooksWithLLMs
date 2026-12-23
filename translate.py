@@ -21,21 +21,25 @@ ensure_utf8_stdio()
 # Reduce verbosity of httpx (avoid showing 400 errors during model detection)
 logging.getLogger('httpx').setLevel(logging.WARNING)
 
-from src.config import DEFAULT_MODEL, API_ENDPOINT, LLM_PROVIDER, OPENAI_API_ENDPOINT, NIM_API_ENDPOINT, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, POE_API_KEY, NIM_API_KEY, DEFAULT_SOURCE_LANGUAGE, DEFAULT_TARGET_LANGUAGE, PARALLEL_TRANSLATIONS
+from src.config import DEFAULT_MODEL, API_ENDPOINT, LLM_PROVIDER, OPENAI_API_ENDPOINT, NIM_API_ENDPOINT, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, DEEPSEEK_API_KEY, POE_API_KEY, NIM_API_KEY, DEFAULT_SOURCE_LANGUAGE, DEFAULT_TARGET_LANGUAGE, OUTPUT_DIR, PARALLEL_TRANSLATIONS
 from src.utils.unified_logger import setup_cli_logger, LogType
 from src.tts.tts_config import TTS_VOICE, TTS_RATE, TTS_BITRATE, TTS_OUTPUT_FORMAT
 from src.persistence.checkpoint_manager import CheckpointManager
 from src.core.job import JobConfig, JobConfigError, JobResult, JobStatus
 from src.core.job.prepare import CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG, resolve_custom_instructions, snapshot_glossary
 from src.core.job.runner import JobRunner, JobSinks
-from src.core.llm.credentials import KEY_PROVIDERS
+
+
+def _resume_command(translation_id: str) -> str:
+    return f"python translate.py --resume {translation_id}"
 
 
 class CliJobSinks(JobSinks):
     """Runner sinks for the console: the unified CLI logger and its progress bar."""
 
-    def __init__(self, logger):
+    def __init__(self, logger, translation_id=None):
         self.logger = logger
+        self.translation_id = translation_id
         self._log = logger.create_legacy_callback()
 
     def log(self, key, message="", data=None):
@@ -62,6 +66,9 @@ class CliJobSinks(JobSinks):
         else:
             self.logger.info("Translation Started", LogType.TRANSLATION_START,
                              {'source_lang': job.source_language, **details})
+        if self.translation_id:
+            self.logger.info(f"Job {self.translation_id}. If it stops, continue it with: "
+                             f"{_resume_command(self.translation_id)}")
 
     def job_finished(self, job, result: JobResult, elapsed):
         if job.is_term_fix and result.detail is not None and not getattr(result.detail, 'changed', True):
@@ -132,8 +139,21 @@ def _check_term_fix_rules(job, parser, logger) -> None:
     logger.info(f"Term fix: {len(rules)} rule(s) loaded from {rules_file}")
 
 
+def _typed_options(parser, argv) -> dict:
+    """The options present on the command line, as {destination: spelling}.
+
+    A parsed namespace cannot tell `--parallel 1` from the default.
+    """
+    bare = build_parser()
+    for action in bare._actions:
+        action.default = argparse.SUPPRESS
+    typed = vars(bare.parse_args(argv))
+    return {action.dest: action.option_strings[0]
+            for action in parser._actions if action.dest in typed}
+
+
 def _resume_job(args, checkpoint_manager) -> JobConfig:
-    """The stored job `--resume ID` continues, with this run's credentials."""
+    """The stored job `--resume ID` continues."""
     data = checkpoint_manager.load_checkpoint(args.resume)
     if not data:
         raise JobConfigError(f"No checkpoint found for job '{args.resume}'.")
@@ -145,12 +165,11 @@ def _resume_job(args, checkpoint_manager) -> JobConfig:
                   or stored.get('input_file_path'))
     if not input_path or not os.path.exists(input_path):
         raise JobConfigError(f"The input file of job '{args.resume}' is no longer available.")
-    job = JobConfig.from_persisted(stored, input_path=input_path)
-    provider = job.llm_provider
-    cli_key = getattr(args, f'{provider}_api_key', None) if provider in KEY_PROVIDERS else None
-    if cli_key:
-        job = job.with_changes(provider=job.provider.with_changes(api_key=cli_key))
-    return job
+    # A web job stores no folder: its file goes where the web interface lists it.
+    is_web_job = (stored.get('origin') != 'cli' and not stored.get('output_dir')
+                  and not stored.get('output_file_path'))
+    return JobConfig.from_persisted(stored, input_path=input_path,
+                                    output_dir=OUTPUT_DIR if is_web_job else None)
 
 
 def _cli_glossary_store():
@@ -261,16 +280,24 @@ def run_cli_job(job: JobConfig, logger, *, translation_id=None, checkpoint_manag
     checkpoint_manager = checkpoint_manager or CheckpointManager()
     translation_id = translation_id or f"cli_{uuid.uuid4().hex[:8]}"
     runner = JobRunner(job, translation_id=translation_id, checkpoint_manager=checkpoint_manager,
-                       sinks=CliJobSinks(logger), is_resume=is_resume, glossary_store=_cli_glossary_store,
+                       sinks=CliJobSinks(logger, translation_id), is_resume=is_resume, glossary_store=_cli_glossary_store,
                        temp_dir=job.output_dir or None, engines=engines, strict=strict)
-    result = asyncio.run(runner.run())
+    try:
+        result = asyncio.run(runner.run())
+    except KeyboardInterrupt:
+        stored = checkpoint_manager.get_job(translation_id)
+        if stored and stored['status'] != 'completed':
+            logger.warning(f"🛑 Stopped. Resume this job later with: {_resume_command(translation_id)}")
+        else:
+            logger.warning("🛑 Stopped.")
+        return JobResult.interrupted(output_path=runner.job.output_path)
     nothing_translated = bool(result.verdict and result.verdict.nothing_translated)
     if (result.status in (JobStatus.RATE_LIMITED, JobStatus.INTERRUPTED, JobStatus.PARTIAL)
             or nothing_translated
             # Stopped during the auto glossary/style: there is no checkpoint yet.
             or (result.status is JobStatus.OPTION_REJECTED
                 and checkpoint_manager.load_checkpoint(translation_id))):
-        logger.info(f"Resume this job later with: python translate.py --resume {translation_id}")
+        logger.info(f"Resume this job later with: {_resume_command(translation_id)}")
     return result
 
 
@@ -283,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-i", "--input", default=None, help="Path to the input file (text, Markdown, EPUB, SRT, PGN, DOCX, PDF or FB2). Required unless --resume is given.")
     parser.add_argument("-o", "--output", default=None, help="Path to the output file. If not specified, uses input filename with suffix.")
-    parser.add_argument("--resume", default=None, metavar="JOB_ID", help="Resume an interrupted, rate-limited or partial CLI job from its checkpoint (the id is printed when the job stops).")
+    parser.add_argument("--resume", default=None, metavar="JOB_ID", help="Resume an interrupted, rate-limited or partial job from its checkpoint (the id is printed when the job starts and when it stops). -m, --provider, --api_endpoint, --parallel, --failure-report and the API keys apply to the remaining work; every other setting stays the one the job was started with.")
     parser.add_argument("-sl", "--source_lang", default=DEFAULT_SOURCE_LANGUAGE, help=f"Source language (default: {DEFAULT_SOURCE_LANGUAGE}).")
     parser.add_argument("-tl", "--target_lang", default=DEFAULT_TARGET_LANGUAGE, help=f"Target language (default: {DEFAULT_TARGET_LANGUAGE}).")
     parser.add_argument("-m", "--model", default=DEFAULT_MODEL, help=f"LLM model (default: {DEFAULT_MODEL}).")
@@ -356,10 +383,13 @@ def main(argv=None) -> int:
         checkpoint_manager = CheckpointManager()
         try:
             job = _resume_job(args, checkpoint_manager)
+            job = job.with_cli_overrides(args, _typed_options(parser, argv))
         except JobConfigError as e:
             parser.error(str(e))
         if args.strict:
             _check_strict_inputs(job, parser, is_resume=True)
+        for notice in job.notices:
+            logger.warning(notice)
         _warn_missing_resume_snapshots(job, logger)
         return run_cli_job(job, logger, translation_id=args.resume,
                            checkpoint_manager=checkpoint_manager, is_resume=True,

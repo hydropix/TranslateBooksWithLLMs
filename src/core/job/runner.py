@@ -250,7 +250,7 @@ class JobRunner:
                     return self._pause_on_rate_limit(e)
         except ReasoningEffortRejectedError as e:
             return self._stop_on_rejected_effort(e)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, KeyboardInterrupt):
             # Ctrl+C in the terminal: a pause, not an error.
             if not self._terminal:
                 self._mark('mark_interrupted')

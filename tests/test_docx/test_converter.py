@@ -8,7 +8,6 @@ import os
 import pytest
 from docx import Document
 from docx.shared import Inches
-from lxml import etree
 
 from src.core.docx.converter import DocxHtmlConverter
 

@@ -104,6 +104,7 @@ Without it, the `openai` and `nim` providers use their own endpoint below, read 
 
 | Option | Description |
 |--------|-------------|
+| `--strict` | Exit with code 2 before translation if the CLI emits a ⚠️ notice that an option is ignored. With `--resume`, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used. |
 | `--no-color` | Disable colored output |
 
 ### Exit Code and Resume
@@ -290,3 +291,4 @@ TTS_OUTPUT_FORMAT=opus
 |------|---------|
 | 0 | Success |
 | 1 | Error (check console output) |
+| 2 | Invalid CLI usage, an unusable explicitly selected preset/glossary on a new job, or a `--strict` preflight rejection |

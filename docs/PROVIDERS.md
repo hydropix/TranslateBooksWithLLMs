@@ -376,6 +376,8 @@ This variable is read at startup only and is deliberately not editable from the 
 
 When other machines can reach the web UI (`HOST=0.0.0.0`, Docker, or `ALLOWED_HOSTS` set), the job log shows the HTTP status and a short reason for a custom endpoint, and the server's full message goes to the application log (the console, or `docker logs`). Full messages are still shown in the UI for the known providers, for hosts in `LLM_ENDPOINT_ALLOWLIST`, for `API_ENDPOINT` and `NIM_API_ENDPOINT`, and for an `OLLAMA_API_ENDPOINT` or `OPENAI_API_ENDPOINT` passed as a real environment variable, as `docker-compose.yml` does. With the default `HOST=127.0.0.1`, nothing is shortened.
 
+The same rule applies to the model list: for a custom endpoint, names with spaces, parentheses or non-Latin characters are listed only where full messages are shown. If a model is missing from the list, add its server to `LLM_ENDPOINT_ALLOWLIST`.
+
 ---
 
 ## API Key Rotation

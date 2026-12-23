@@ -160,3 +160,42 @@ def test_is_model_name(name, expected):
 ])
 def test_strip_query_and_fragment(url, expected):
     assert config_routes._strip_query_and_fragment(url) == expected
+
+
+# --- names with unusual characters ---------------------------------------------
+
+UNUSUAL_NAMES = ['GPT 4o (Azure)', 'Mistral Small 24B', '通义千问 [v2]', '~local']
+
+
+@pytest.fixture
+def list_models(client, monkeypatch):
+    class _Answer:
+        status_code = 200
+        text = ''
+
+        @staticmethod
+        def json():
+            return {'data': [{'id': name} for name in [*UNUSUAL_NAMES, 'plain', 'a\nb', ' ']]}
+
+    monkeypatch.setattr(config_routes.requests, 'get', lambda *a, **k: _Answer())
+    monkeypatch.setattr(config_routes._config, 'LLM_ENDPOINT_ALLOWLIST', ())
+    monkeypatch.setattr(config_routes._config, 'ALLOWED_HOSTS', '')
+
+    def ask(host):
+        monkeypatch.setattr(config_routes._config, 'HOST', host)
+        return set(client.post('/api/models', json={
+            'provider': 'openai', 'api_endpoint': 'http://192.168.1.9:1234/v1',
+        }).get_json()['model_names'])
+    return ask
+
+
+def test_unusual_model_names_are_listed_on_a_local_install(list_models):
+    assert list_models('127.0.0.1') == {*UNUSUAL_NAMES, 'plain'}
+
+
+def test_unusual_model_names_need_a_trusted_server_when_others_can_ask(
+        list_models, monkeypatch, caplog):
+    assert list_models('0.0.0.0') == {'plain'}
+    assert 'LLM_ENDPOINT_ALLOWLIST' in caplog.text and 'Mistral' not in caplog.text
+    monkeypatch.setattr(config_routes._config, 'LLM_ENDPOINT_ALLOWLIST', ('192.168.1.9',))
+    assert list_models('0.0.0.0') == {*UNUSUAL_NAMES, 'plain'}

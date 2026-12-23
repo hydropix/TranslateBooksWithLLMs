@@ -69,6 +69,7 @@ from src.core.llm.base import normalize_api_keys
 from src.utils.openai_models import OPENAI_DEFAULT_MODEL, OPENAI_STATIC_MODELS
 from src.api.api_keys import resolve_api_key as _resolve_api_key
 from src.core.llm.credentials import PROVIDER_KEY_SETTINGS
+from src.core.llm.upstream_detail import may_show_upstream_text
 from src.api.services.endpoint_validator import DEFAULT_ALLOWED_HOSTS, EndpointValidator
 from src.api.services.credential_guard import (
     DROP as GUARD_DROP,
@@ -106,6 +107,11 @@ _MODEL_FILE_RE = re.compile(r'^[^\x00-\x1f<>"]{1,300}\.(?:gguf|ggml|bin|safetens
 def _is_local_model_id(value):
     return _is_model_name(value) or (
         isinstance(value, str) and bool(_MODEL_FILE_RE.match(value)))
+
+
+def _is_displayable_model_id(value):
+    """Any one-line name: "Mistral Small 24B", "GPT 4o (Azure)", non-Latin names."""
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= 300 and value.isprintable()
 
 
 # --- UI preferences shared across devices ------------------------------------
@@ -733,15 +739,21 @@ def create_config_blueprint(server_session_id=None):
                     models_data = []
 
                 if models_data:
-                    # A public provider is trusted for its own ids. Any other
-                    # host may be an internal service: keep model names only.
+                    # A public provider is trusted for its own ids. So is any
+                    # server when only this machine can ask, or when the
+                    # operator chose it. Otherwise the host may be an internal
+                    # service: keep strict model names only.
                     known_host = parsed_base.hostname in DEFAULT_ALLOWED_HOSTS
+                    is_allowed_id = (_is_displayable_model_id if may_show_upstream_text(base_url)
+                                     else _is_local_model_id)
+                    hidden = 0
                     models = []
                     for m in models_data:
                         model_id = m.get('id') if isinstance(m, dict) else None
                         if not isinstance(model_id, str):
                             continue
-                        if not known_host and not _is_local_model_id(model_id):
+                        if not known_host and not is_allowed_id(model_id):
+                            hidden += 1
                             continue
                         owner = m.get('owned_by')
                         if 'embedding' in model_id.lower() or 'whisper' in model_id.lower():
@@ -751,6 +763,12 @@ def create_config_blueprint(server_session_id=None):
                             'name': model_id,
                             'owned_by': owner if _is_model_name(owner) else 'unknown'
                         })
+
+                    if hidden:
+                        logger.warning(
+                            "%d model name(s) from %s are not listed because of unusual "
+                            "characters. To list them, add this server to "
+                            "LLM_ENDPOINT_ALLOWLIST in .env.", hidden, base_url)
 
                     models.sort(key=lambda x: x['name'].lower())
 

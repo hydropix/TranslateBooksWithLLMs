@@ -126,6 +126,8 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
         raise RuntimeError(f"Could not read the FB2 file: {e}") from e
     log("fb2_parsed", f"FB2 ({document.source_encoding}): "
                       f"{len(document.blocks)} text blocks to translate")
+    for warning in document.warnings:
+        log("input_warning", f"⚠️ {warning}")
 
     bilingual = bool(job.bilingual_output)
     file_href = os.path.basename(job.input_path)

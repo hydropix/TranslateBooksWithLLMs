@@ -86,7 +86,7 @@ def fake_llm(monkeypatch):
 
 
 async def _run(tmp_path, data: bytes, *, cm=None, job_id=None, check_interruption=None,
-               **fields):
+               log_callback=None, **fields):
     src = tmp_path / "in.fb2"
     src.write_bytes(data)
     out = tmp_path / "out.fb2"
@@ -94,7 +94,7 @@ async def _run(tmp_path, data: bytes, *, cm=None, job_id=None, check_interruptio
     job = make_job(str(src), str(out), source_language="English",
                    target_language="French", **fields)
     ctx = make_ctx(translation_id=job_id, checkpoint_manager=cm,
-                   check_interruption=check_interruption)
+                   check_interruption=check_interruption, log_callback=log_callback)
     result = await translate_file(job, ctx)
     return result, out
 
@@ -222,6 +222,12 @@ class TestTranslation:
         output = _tree(raw)
         assert _texts(output, "/fb:FictionBook/fb:body[1]/fb:epigraph/fb:text-author") == \
                ["СТАРАЯ ПОГОВОРКА"]
+
+    async def test_unreadable_bytes_are_reported_in_the_log(self, tmp_path, fake_llm):
+        data = _source_bytes().replace(b"Old harbour saying", b"Old harbour \xe9 saying")
+        logged = []
+        await _run(tmp_path, data, log_callback=lambda event, message: logged.append((event, message)))
+        assert [m for e, m in logged if e == "input_warning" and "1 unreadable character" in m]
 
     async def test_utf8_bom_is_accepted_and_dropped(self, tmp_path, fake_llm):
         _, out = await _run(tmp_path, b"\xef\xbb\xbf" + _source_bytes())

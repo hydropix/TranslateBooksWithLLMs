@@ -993,18 +993,18 @@ def create_sample_blueprint(sample_state_manager, socketio=None, output_dir=".")
         # which cells are already cached, then call /dispatch with skip_cells.
         defer_dispatch = bool(data.get("defer_dispatch"))
 
-        # Stash the run parameters so /dispatch can pick them up. Pending state
-        # entries are already created by sample_state_manager.create().
-        sample_state_manager.set_run_context(sample_id, {
-            "items": items,
-            "columns": columns,
-            "mode": mode,
-            "source_language": source_language,
-            "target_language": target_language,
-            "prompt_options": prompt_options,
-        })
-
-        if not defer_dispatch:
+        if defer_dispatch:
+            # Stash the run parameters so /dispatch can pick them up. Pending
+            # state entries are already created by sample_state_manager.create().
+            sample_state_manager.set_run_context(sample_id, {
+                "items": items,
+                "columns": columns,
+                "mode": mode,
+                "source_language": source_language,
+                "target_language": target_language,
+                "prompt_options": prompt_options,
+            })
+        else:
             async def _runner():
                 await _run_sample_async(
                     sample_id=sample_id,
@@ -1040,7 +1040,7 @@ def create_sample_blueprint(sample_state_manager, socketio=None, output_dir=".")
         if not sample_state_manager.exists(sample_id):
             return jsonify({"error": "Sample run not found"}), 404
 
-        run_ctx = sample_state_manager.get_run_context(sample_id)
+        run_ctx = sample_state_manager.take_run_context(sample_id)
         if run_ctx is None:
             return jsonify({"error": "Sample run has no pending dispatch context"}), 409
 

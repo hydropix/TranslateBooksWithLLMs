@@ -138,7 +138,7 @@ class SampleStateManager:
         """Stash the parameters needed to launch the LLM thread later.
 
         Used by the deferred-dispatch flow: /api/sample/run prepares items and
-        stores the context here; /api/sample/<id>/dispatch reads it back to
+        stores the context here; /api/sample/<id>/dispatch takes it to
         spawn `_run_sample_async`.
         """
         with self._lock:
@@ -146,12 +146,13 @@ class SampleStateManager:
             if entry is not None:
                 entry["run_context"] = run_ctx
 
-    def get_run_context(self, sample_id: str) -> Optional[Dict[str, Any]]:
+    def take_run_context(self, sample_id: str) -> Optional[Dict[str, Any]]:
+        """Remove and return the stored parameters: only one caller gets them."""
         with self._lock:
             entry = self._samples.get(sample_id)
             if entry is None:
                 return None
-            return entry.get("run_context")
+            return entry.pop("run_context", None)
 
     def _prune_expired_locked(self) -> None:
         now = time.time()

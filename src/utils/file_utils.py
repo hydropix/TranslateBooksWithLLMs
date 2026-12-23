@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Callable, Tuple
 
 from src.core.srt_processor import SRTProcessor
+from src.utils.text_decoding import read_text_file
 
 if TYPE_CHECKING:
     from src.tts.tts_config import TTSConfig
@@ -86,8 +87,7 @@ def get_unique_output_path(output_path):
 
 def _extract_text_from_txt(filepath: str) -> str:
     """Extract text from a plain text file"""
-    with open(filepath, 'r', encoding='utf-8') as f:
-        return f.read()
+    return read_text_file(filepath)
 
 
 def _extract_text_from_epub(filepath: str) -> str:
@@ -135,8 +135,7 @@ def _extract_text_from_srt(filepath: str) -> str:
     """
     srt_processor = SRTProcessor()
 
-    with open(filepath, 'r', encoding='utf-8') as f:
-        content = f.read()
+    content = read_text_file(filepath)
 
     subtitles = srt_processor.parse_srt(content)
 

@@ -46,6 +46,7 @@ from src.core.term_fix.formats import (
     xml_text_segments,
 )
 from src.utils.file_detector import detect_file_type, detect_file_type_by_content
+from src.utils.text_decoding import read_text_file
 
 SUPPORTED_TYPES = ("txt", "md", "srt", "epub", "docx")
 
@@ -72,8 +73,7 @@ class _TextDocument:
 
     def __init__(self, path: str):
         # newline='' keeps CRLF/LF exactly as in the file.
-        with open(path, "r", encoding="utf-8", newline="") as f:
-            self.units = [f.read()]
+        self.units = [read_text_file(path, universal_newlines=False)]
         self.locate = line_locator(self.units[0])
 
     def write(self, output_path: str, result: TermFixResult) -> None:

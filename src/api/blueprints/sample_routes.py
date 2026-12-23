@@ -38,6 +38,7 @@ from src.prompts.prompts import (
 from src.utils.custom_instructions import is_safe_filename, load_custom_instructions
 from src.utils.file_detector import detect_file_type
 from src.utils.language_detector import LanguageDetector
+from src.utils.text_decoding import read_text_file
 
 if TYPE_CHECKING:
     from src.api.sample_state import SampleStateManager
@@ -88,8 +89,7 @@ def _extract_plain_text(file_path: str, file_type: str) -> str:
     """
     ft = file_type.lower()
     if ft in ("txt", "md", "pgn"):
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
+        return read_text_file(file_path, errors="replace")
     if ft == "epub":
         return _extract_epub_text(file_path)
     if ft == "docx":
@@ -191,8 +191,7 @@ def _load_source_units(file_path: str, file_type: str) -> List[Dict[str, str]]:
     if ft == "srt":
         from src.core.srt_processor import SRTProcessor
 
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
+        content = read_text_file(file_path, errors="replace")
 
         proc = SRTProcessor()
         subtitles = proc.parse_srt(content)

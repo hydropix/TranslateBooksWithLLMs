@@ -18,6 +18,8 @@ from src.core.markdown import (
 )
 from src.core.markdown.chunks import ChunkPlan
 
+from src.utils.text_decoding import decode_text
+
 from .format_adapter import FormatAdapter
 from .translation_unit import TranslationUnit
 
@@ -50,7 +52,7 @@ class MarkdownAdapter(FormatAdapter):
             with open(self.input_file_path, 'rb') as f:
                 raw = f.read()
             # Bytes are decoded without newline translation so CRLF survives.
-            text = raw.decode('utf-8', errors='replace')
+            text = decode_text(raw)
             if text.startswith(_BOM):
                 self.bom, text = _BOM, text[1:]
             self.text = text

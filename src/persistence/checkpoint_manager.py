@@ -28,6 +28,74 @@ _UPLOAD_PREFIX_RE = re.compile(r'^[0-9a-f]{16}_')
 
 _logger = logging.getLogger(__name__)
 
+# A partial state is two files. These fields do not change while a document is
+# translated (and hold its pictures): they go to a companion file, written once
+# and named after its content. Everything else is rewritten every few chunks in
+# the main file, which names its companion under _SOURCE_REF.
+_SOURCE_KEYS = ('chunks', 'original_chunks', 'global_tag_map',
+                'original_body_html', 'doc_metadata', 'prompt_options')
+_SOURCE_REF = 'source_file'
+
+
+def _json_bytes(data: Dict[str, Any]) -> bytes:
+    return json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+
+
+def _source_prefix(state_file: Path) -> str:
+    """Start of the companion names of this state file, and of no other.
+
+    A hash of the state name: of fixed length (a long document name must not
+    make a path too long), and never a prefix of another document's.
+    """
+    return hashlib.sha256(state_file.stem.encode('utf-8')).hexdigest()[:12]
+
+
+def _source_name(state_file: Path, source: bytes) -> str:
+    # Not '.json': the listing of the states must not see it.
+    return f"{_source_prefix(state_file)}.{hashlib.sha256(source).hexdigest()[:16]}.source"
+
+
+def _is_source_name(state_file: Path, name: Any) -> bool:
+    """True for a bare companion name of this state file (never a path)."""
+    pattern = _source_prefix(state_file) + r'\.[0-9a-f]{16}\.source'
+    return isinstance(name, str) and re.fullmatch(pattern, name) is not None
+
+
+def _read_source(state_file: Path, name: Any) -> Dict[str, Any]:
+    """The constant fields of a state, from the companion its main file names."""
+    if not _is_source_name(state_file, name):
+        raise ValueError(f"Unexpected source file name: {name!r}")
+    source = (state_file.parent / name).read_bytes()
+    if _source_name(state_file, source) != name:
+        raise ValueError(f"Source file does not match its name: {name}")
+    data = json.loads(source.decode('utf-8'))
+    return {key: data[key] for key in _SOURCE_KEYS}
+
+
+def _write_source(path: Path, source: bytes) -> bool:
+    """Write a companion unless it is already there intact; True if written."""
+    try:
+        if path.read_bytes() == source:
+            return False
+    except OSError:
+        pass
+    atomic_write_bytes(path, source)
+    return True
+
+
+def _remove_sources(state_file: Path, keep: Optional[str] = None) -> None:
+    """Remove the companions of this state file, except ``keep``.
+
+    A leftover is never read, so a failure only costs disk space.
+    """
+    for path in state_file.parent.glob(f"{_source_prefix(state_file)}.*.source"):
+        if path.name != keep and _is_source_name(state_file, path.name):
+            try:
+                path.unlink()
+            except OSError as e:
+                _logger.warning(f"Could not delete {path}: {e}")
+
+
 def _strip_upload_prefix(filename: str) -> str:
     """Remove the 16-hex upload prefix from a stored filename, if present."""
     return _UPLOAD_PREFIX_RE.sub('', filename)
@@ -867,10 +935,16 @@ class CheckpointManager:
 
         try:
             state_file.parent.mkdir(parents=True, exist_ok=True)
-            # This file is the only record of the chunks already translated,
-            # and it is rewritten every few chunks: never in place.
-            payload = json.dumps(state.to_dict(), ensure_ascii=False, indent=2)
-            atomic_write_bytes(state_file, payload.encode('utf-8'))
+            # These files are the only record of the chunks already translated,
+            # and they are saved every few chunks: never written in place.
+            # Companion first: the main file never names a missing one.
+            data = state.to_dict()
+            source = _json_bytes({key: data.pop(key) for key in _SOURCE_KEYS})
+            data[_SOURCE_REF] = _source_name(state_file, source)
+            new_source = _write_source(state_file.parent / data[_SOURCE_REF], source)
+            atomic_write_bytes(state_file, _json_bytes(data))
+            if new_source:
+                _remove_sources(state_file, keep=data[_SOURCE_REF])
 
             _logger.debug(f"Partial state saved: {state_file} (chunk {state.current_chunk_index}/{len(state.chunks)})")
 
@@ -922,6 +996,10 @@ class CheckpointManager:
             with open(state_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
 
+            # States saved in one file by earlier versions have no companion.
+            if _SOURCE_REF in data:
+                data.update(_read_source(state_file, data[_SOURCE_REF]))
+
             state = XHTMLTranslationState.from_dict(data)
 
             # Validate the loaded state
@@ -957,13 +1035,15 @@ class CheckpointManager:
             _logger.warning(f"Refusing to delete partial state: {e}")
             return False
 
+        # Main file first: a stop in between leaves unread companions, not a
+        # state without its source.
         if state_file.exists():
             try:
                 state_file.unlink()
-                return True
             except Exception as e:
                 _logger.warning(f"Warning: Could not delete partial state: {e}")
                 return False
+        _remove_sources(state_file)
         return True
 
     def list_xhtml_partial_states(self, translation_id: str) -> List[str]:

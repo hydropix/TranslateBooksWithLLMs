@@ -88,7 +88,10 @@ def test_failed_state_save_keeps_the_previous_state(cm, monkeypatch):
         _break_writes(patch)
         assert cm.save_xhtml_partial_state('job', 'c.xhtml', _state(done=3)) is False
     assert cm.load_xhtml_partial_state('job', 'c.xhtml').current_chunk_index == 2
-    assert [p.name for p in (cm.job_dir('job') / 'xhtml_states').iterdir()] == ['c.xhtml.json']
+    # The state and its source companion, no temporary file left behind.
+    names = sorted((p.name for p in (cm.job_dir('job') / 'xhtml_states').iterdir()),
+                   key=lambda name: name.endswith('.source'))
+    assert names[0] == 'c.xhtml.json' and len(names) == 2 and names[1].endswith('.source')
 
 
 def test_failed_chapter_save_keeps_the_previous_chapter(cm, monkeypatch, tmp_path):

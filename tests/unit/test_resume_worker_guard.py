@@ -18,6 +18,7 @@ class FakeCheckpointManager:
     def __init__(self, preserved):
         self.preserved = preserved
         self.has_checkpoint = True
+        self.claimable = True
 
     def load_checkpoint(self, translation_id):
         if not self.has_checkpoint:
@@ -35,8 +36,8 @@ class FakeCheckpointManager:
     def get_preserved_input_path(self, translation_id):
         return str(self.preserved)
 
-    def mark_running(self, translation_id):
-        return True
+    def claim_job(self, translation_id):
+        return self.claimable
 
 
 @pytest.fixture
@@ -98,6 +99,15 @@ def test_failed_resume_releases_the_claim(resume_app):
     checkpoint_manager.has_checkpoint = True
     assert client.post('/api/resume/trans_1').status_code == 200
     assert started == ['trans_1']
+
+
+def test_resume_is_refused_while_the_cli_runs_the_job(resume_app):
+    client, state, checkpoint_manager, started, _jobs = resume_app
+    checkpoint_manager.claimable = False
+    resp = client.post('/api/resume/trans_1')
+    assert resp.status_code == 409
+    assert started == []
+    assert not state.is_worker_active('trans_1')
 
 
 def test_job_waiting_to_auto_resume_counts_as_active(resume_app):

@@ -30,6 +30,7 @@ import asyncio
 import logging
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import traceback
@@ -230,6 +231,8 @@ class JobRunner:
         strict_token = strict_reasoning_effort.set(self.strict)
         heartbeat = asyncio.ensure_future(self._heartbeat())
         try:
+            if self.is_resume and not self._claim():
+                return self._refuse_second_worker()
             if not self.is_resume:
                 await self._prepare()
             await self._start()
@@ -247,6 +250,11 @@ class JobRunner:
                     return self._pause_on_rate_limit(e)
         except ReasoningEffortRejectedError as e:
             return self._stop_on_rejected_effort(e)
+        except asyncio.CancelledError:
+            # Ctrl+C in the terminal: a pause, not an error.
+            if not self._terminal:
+                self._mark('mark_interrupted')
+            raise
         except Exception as e:
             return await self._fail(e)
         finally:
@@ -261,6 +269,19 @@ class JobRunner:
                 # the row at 'running' (it would be excluded from the
                 # resumable list until the next restart).
                 self._mark('mark_error')
+
+    def _claim(self) -> bool:
+        """Reserve a stored job, across processes: the web server and
+        ``translate.py --resume`` must never run the same one together."""
+        claim = getattr(self.checkpoint_manager, 'claim_job', None)
+        return claim is None or claim(self.translation_id)
+
+    def _refuse_second_worker(self) -> JobResult:
+        # The row belongs to the process that runs the job: leave it untouched.
+        self._terminal = True
+        message = f"Job {self.translation_id} is already running in another window or in the web interface."
+        self.sinks.job_failed(self.job, message)
+        return JobResult.failed(message, output_path=self.job.output_path)
 
     # -- phases ------------------------------------------------------------
 
@@ -282,7 +303,7 @@ class JobRunner:
             job = job.with_changes(extras={**dict(job.extras),
                                            'preserved_input_path': persisted['preserved_input_path']})
 
-        output_path = self._resolve_output_path(job)
+        output_path = self._reserve_output_path(job)
         if os.path.basename(output_path) != job.output_filename:
             self.sinks.log("output_filename_modified",
                            f"ℹ️ Output filename modified to avoid overwriting: "
@@ -298,7 +319,15 @@ class JobRunner:
         legacy instruction snapshot, glossary report, start log."""
         job = self.job
         if self.is_resume:
-            self.job = job = job.with_changes(output_path=self._resolve_output_path(job))
+            output_path = self._reserve_output_path(job)
+            renamed = os.path.basename(output_path) != job.output_filename
+            if renamed:
+                self.sinks.log("output_filename_modified",
+                               f"ℹ️ Another job wrote {job.output_filename}: this one continues in "
+                               f"{os.path.basename(output_path)}")
+            self.job = job = job.with_changes(output_path=output_path)
+            if renamed:
+                self.checkpoint_manager.update_job_config(self.translation_id, job.to_persisted())
             # No-op for jobs created with a snapshot; older jobs read the file.
             options = job.engine_prompt_options()
             snapshot_custom_instructions(options, self.custom_instructions_dir, self.sinks.log)
@@ -695,17 +724,29 @@ class JobRunner:
     def _auto_prep_progress(self, active: bool) -> None:
         self.sinks.emit_stats({'auto_prep_active': bool(active)})
 
-    def _resolve_output_path(self, job: JobConfig) -> str:
+    def _reserve_output_path(self, job: JobConfig) -> str:
         """Fresh jobs never overwrite (a " (1)" suffix); a resume rewrites
-        the file the previous pass produced. Web names are confined to the
-        output directory."""
+        the file the previous pass produced. Neither takes a file held by
+        another job. Web names are confined to the output directory."""
         from src.utils.file_utils import get_unique_output_path
         if job.origin == 'web':
             from src.api.services.path_validator import PathValidator
             path = str(PathValidator.resolve_output_file(job.output_dir, job.output_filename))
         else:
             path = job.output_path
-        return path if self.is_resume else get_unique_output_path(path)
+
+        def choose(held: Callable[[str], bool]) -> str:
+            if self.is_resume and not held(path):
+                return path
+            return get_unique_output_path(path, taken=lambda p: held(p) or os.path.exists(p))
+
+        reserve = getattr(self.checkpoint_manager, 'reserve_output_path', None)
+        if reserve is not None:
+            try:
+                return reserve(self.translation_id, choose)
+            except sqlite3.Error as e:  # checkpoint bookkeeping never fails a job
+                _logger.warning("Could not reserve the output name of %s: %s", self.translation_id, e)
+        return choose(lambda _path: False)
 
     def _load_checkpoint(self) -> Optional[Dict[str, Any]]:
         try:

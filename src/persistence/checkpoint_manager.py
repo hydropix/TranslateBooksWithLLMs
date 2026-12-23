@@ -9,7 +9,7 @@ import logging
 import re
 import shutil
 import time
-from typing import TYPE_CHECKING, Optional, Dict, List, Any, Tuple
+from typing import TYPE_CHECKING, Callable, Optional, Dict, List, Any, Tuple
 from pathlib import Path
 from .database import Database
 from src.utils.atomic_file import atomic_write_bytes
@@ -319,6 +319,15 @@ class CheckpointManager:
     def set_job_phase(self, translation_id: str, phase: str) -> bool:
         """Persist the phase the job is entering ('translate' or 'refine')."""
         return self.db.set_job_phase(translation_id, phase)
+
+    def claim_job(self, translation_id: str) -> bool:
+        """Take over a stored job to resume it; False if a live process runs it."""
+        return self.db.claim_job(translation_id, os.getpid(), self.server_session_id)
+
+    def reserve_output_path(self, translation_id: str,
+                            choose: Callable[[Callable[[str], bool]], str]) -> str:
+        """Pick and record a job's output file (see Database.reserve_output_path)."""
+        return self.db.reserve_output_path(translation_id, choose)
 
     def touch_owner(self, translation_id: str) -> bool:
         """Heartbeat: this process still runs the job (see owner_still_running)."""

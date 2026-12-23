@@ -280,6 +280,13 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
             return jsonify({"error": "Failed to clear history"}), 500
         return jsonify({"deleted": deleted}), 200
 
+    def _already_running():
+        return jsonify({
+            "error": "Cannot resume: this translation is already running",
+            "message": "A worker is already processing this translation "
+                       "(possibly waiting to auto-resume after a rate limit).",
+        }), 409
+
     @bp.route('/api/resume/<translation_id>', methods=['POST'])
     def resume_translation_job_endpoint(translation_id):
         """Resume a paused or interrupted translation job.
@@ -291,11 +298,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         """
         claim = getattr(state_manager, 'try_claim_worker', None)
         if claim is not None and not claim(translation_id):
-            return jsonify({
-                "error": "Cannot resume: this translation is already running",
-                "message": "A worker is already processing this translation "
-                           "(possibly waiting to auto-resume after a rate limit).",
-            }), 409
+            return _already_running()
 
         outcome = {'started': False}
         try:
@@ -371,7 +374,8 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         except JobConfigError as e:
             return _config_error_response(e)
 
-        state_manager.checkpoint_manager.mark_running(translation_id)
+        if not state_manager.checkpoint_manager.claim_job(translation_id):
+            return _already_running()
         start_translation_job(translation_id, job, is_resume=True)
         outcome['started'] = True
 

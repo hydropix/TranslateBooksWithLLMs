@@ -262,7 +262,7 @@ def test_cancellation_still_leaves_a_terminal_status(env):
         asyncio.run(JobRunner(_job(tmp_path, source), translation_id='cli_c',
                               checkpoint_manager=manager, sinks=RecordingSinks(),
                               engines={'translate_file': translate_file}).run())
-    assert _status(manager, 'cli_c') == 'error'
+    assert _status(manager, 'cli_c') == 'interrupted'
 
 
 def test_partial_translation_skips_refine_and_keeps_checkpoint(env):

@@ -35,3 +35,4 @@ services:
     volumes:
       - ./translated_files:/app/translated_files
       - ./logs:/app/logs
+      - ./data:/app/data

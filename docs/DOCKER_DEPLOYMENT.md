@@ -12,9 +12,10 @@ This guide explains how to deploy TranslateBookWithLLM using Docker.
 
 ### 1. Create Environment File
 
-Copy the example environment file and configure it:
+Copy the example environment file and configure it. Run every command of this guide from the `deployment/` folder:
 
 ```bash
+cd deployment
 cp .env.docker.example .env
 ```
 
@@ -36,6 +37,8 @@ docker-compose ps
 ### 3. Access the Application
 
 Open your browser to: `http://localhost:5000`
+
+The page has no password, and this `docker-compose.yml` publishes the port on every network interface: any device that can reach this computer can open it. To keep it to this computer, change the mapping to `"127.0.0.1:${PORT:-5000}:${PORT:-5000}"` (see [DOCKER.md](DOCKER.md#who-can-open-the-page)).
 
 ## Configuration
 
@@ -123,7 +126,7 @@ TranslateBookWithLLM includes a checkpoint system that allows you to resume inte
 
 1. **Automatic Checkpointing**: Progress is saved automatically during translation
 2. **Job Database**: SQLite database at `data/jobs.db` tracks all translation jobs
-3. **Resume Capability**: Use the `/api/resume/<translation_id>` endpoint to continue interrupted translations
+3. **Resume Capability**: Continue an interrupted translation from the web interface or the command line
 4. **File Preservation**: Original uploaded files are kept in `data/uploads/` for resumption
 
 **Volume Configuration:**
@@ -148,20 +151,14 @@ Via Web Interface:
 - Interrupted translations show a "Resume" button
 - Click to continue from last checkpoint
 
-Via API:
+Via the command line, with the job ID printed in the log:
 ```bash
-curl -X POST http://localhost:5000/api/resume/<translation_id>
+docker compose exec translatebook python translate.py --resume <translation_id>
 ```
 
 **Checking Job Status:**
 
-```bash
-# List all jobs
-curl http://localhost:5000/api/jobs
-
-# Get specific job details
-curl http://localhost:5000/api/status/<translation_id>
-```
+The web interface shows the running job, the jobs to resume and the history. Its `/api/` routes are not meant for `curl`: they answer 401 without the token the server gives to its own page at each start. Only `/api/health` is open.
 
 ### Resource Limits
 
@@ -461,13 +458,13 @@ docker-compose exec -u $(id -u):$(id -g) translatebook bash
 
 ### Using Environment Variables Directly
 
-Instead of `.env` file, pass variables directly:
+Instead of a `.env` file, set the variables in the shell that starts Compose (`docker compose up` has no `-e` option). Only the variables listed under `environment:` in `docker-compose.yml` reach the container:
 
 ```bash
-docker-compose up -d \
-  -e LLM_PROVIDER=gemini \
-  -e GEMINI_API_KEY=your_key \
-  -e PORT=8080
+export LLM_PROVIDER=gemini
+export GEMINI_API_KEY=your_api_key_here
+export PORT=8080
+docker compose up -d
 ```
 
 ### Behind a Reverse Proxy
@@ -664,8 +661,8 @@ nano .env
 # Start container
 docker-compose up -d
 
-# Verify all jobs are accessible
-curl http://localhost:5000/api/jobs
+# Verify the server answers, then check the jobs in the web interface
+curl http://localhost:5000/api/health
 ```
 
 ### Database Maintenance

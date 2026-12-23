@@ -109,6 +109,9 @@ class CheckpointManager:
 
     # Age below which cleanup_orphan_uploads never deletes an item.
     ORPHAN_GRACE_SECONDS = 3600
+    # Same for a single uploaded file: it may still wait in the queue of an
+    # open browser tab, which only the browser knows about.
+    QUEUED_UPLOAD_GRACE_SECONDS = 7 * 24 * 3600
 
     def __init__(self, db_path: str = "data/jobs.db", server_session_id: Optional[str] = None):
         """
@@ -538,8 +541,9 @@ class CheckpointManager:
           deleted only when no job row carries that ID
         - hash_filename files (legacy upload files)
 
-        Items modified within ORPHAN_GRACE_SECONDS are kept: another process
-        creates a job folder just before it inserts the job row.
+        Folders modified within ORPHAN_GRACE_SECONDS are kept: another process
+        creates a job folder just before it inserts the job row. Files are kept
+        for QUEUED_UPLOAD_GRACE_SECONDS.
 
         Returns:
             Number of orphan items deleted
@@ -581,7 +585,9 @@ class CheckpointManager:
             is_orphan = True
 
             try:
-                if time.time() - item.stat().st_mtime < self.ORPHAN_GRACE_SECONDS:
+                grace = (self.ORPHAN_GRACE_SECONDS if item.is_dir()
+                         else self.QUEUED_UPLOAD_GRACE_SECONDS)
+                if time.time() - item.stat().st_mtime < grace:
                     continue
             except OSError:
                 continue

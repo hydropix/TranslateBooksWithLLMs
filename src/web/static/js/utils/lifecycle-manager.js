@@ -55,6 +55,24 @@ export const LifecycleManager = {
     },
 
     /**
+     * This tab just moved to a restarted server without a reload. Record the
+     * new session, or the next reload would take a job started since then for
+     * a leftover of the old server. A job of the old server is dropped by the
+     * usual checks: the new one answers 404 for it.
+     */
+    async followNewServerSession() {
+        try {
+            const healthData = await ApiClient.healthCheck({ noCache: true });
+            const id = healthData?.session_id || healthData?.startup_time;
+            if (!id) return;
+            this._pageSessionId = String(id);
+            localStorage.setItem(SERVER_SESSION_KEY, String(id));
+        } catch (error) {
+            console.warn('Could not read the new server session:', error);
+        }
+    },
+
+    /**
      * @param {{onTerminalStatus: (data: object) => void, onJobMissing: () => void}} handlers
      */
     setDesyncHandlers(handlers) {
@@ -74,6 +92,7 @@ export const LifecycleManager = {
         // leave it running (issue #349); restoreActiveTranslation picks it up
         // again on the next load.
         this.setupVisibilityChangeHandler();
+        window.addEventListener('serverSessionChanged', () => this.followNewServerSession());
         this.startStateConsistencyCheck();
     },
 

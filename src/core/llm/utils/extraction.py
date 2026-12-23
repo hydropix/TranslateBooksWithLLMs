@@ -22,6 +22,31 @@ _COMPLETE_THINKING_BLOCK = re.compile(
 _THINKING_OPEN = re.compile(rf"<(?:{_THINKING_NAMES_RE})>", re.IGNORECASE)
 _THINKING_CLOSE = re.compile(rf"</(?:{_THINKING_NAMES_RE})>", re.IGNORECASE)
 
+# Reasoning formats of other model families, as (opening, closing) patterns.
+# These markers are closer to what a book may contain ("[THINK]" on a sign,
+# <thought> in a novel), so they count only where a model puts its reasoning:
+# at the very start of the response or of the answer block.
+_OTHER_REASONING = (
+    (r"<(?i:thoughts?)>", r"</(?i:thoughts?)>"),
+    (r"<seed:think>", r"</seed:think>"),
+    (r"\[THINK\]", r"\[/THINK\]"),                      # Mistral
+    (r"◁think▷", r"◁/think▷"),                            # Kimi
+    (r"<\|channel>thought\b", r"<channel\|>"),          # Gemma
+    (r"(?:<\|start\|>assistant)?<\|channel\|>(?:analysis|commentary)\b[^<]*<\|message\|>",
+     r"(?:<\|end\|>|(?=<\|start\|>|<\|channel\|>))"),  # Harmony (gpt-oss)
+)
+_OTHER_OPEN = "|".join(opening for opening, _ in _OTHER_REASONING)
+_OTHER_BLOCK = "|".join(f"{opening}.*?{closing}" for opening, closing in _OTHER_REASONING)
+_OTHER_MARKER = re.compile("|".join(
+    [_OTHER_OPEN] + [closing for _, closing in _OTHER_REASONING[:-1]]))
+_LEADING_OTHER_BLOCKS = re.compile(rf"\s*(?:(?:{_OTHER_BLOCK})\s*)+", re.DOTALL)
+_LEADING_OTHER_OPEN = re.compile(rf"\s*(?:{_OTHER_OPEN})")
+# The part of the Harmony format that wraps the answer itself.
+_HARMONY_FINAL = re.compile(
+    r"\s*(?:<\|start\|>assistant)?<\|channel\|>final\b[^<]*<\|message\|>")
+_HARMONY_END = re.compile(r"\s*<\|(?:return|end)\|>\s*$")
+_ANY_CLOSING_TAG = re.compile(r"</[^<>\n]{1,40}>|\[/[^\[\]\n]{1,40}\]")
+
 # Two blocks sharing this much of their text are two versions of one answer.
 SAME_ANSWER_MIN_OVERLAP = 0.5
 # A block this close to the whole source is the source repeated before the answer.
@@ -41,6 +66,15 @@ _PROMPT_EXAMPLE_CONTENTS = frozenset({
 def contains_thinking_tag(text: str) -> bool:
     """True when ``text`` holds a literal reasoning tag (``<think>`` ...)."""
     return bool(_THINKING_OPEN.search(text or "") or _THINKING_CLOSE.search(text or ""))
+
+
+def may_hold_other_reasoning_marker(source: str) -> bool:
+    """True when a reasoning marker in the answer may come from the book.
+
+    Either the source has such a marker, or it has a tagged passage whose name
+    the model may have translated (``<pensée>`` to ``<thought>``).
+    """
+    return bool(_OTHER_MARKER.search(source or "") or _ANY_CLOSING_TAG.search(source or ""))
 
 
 def text_overlap(text: str, reference: str) -> float:
@@ -65,6 +99,8 @@ class TranslationExtractor:
         - Extraction between custom tags (e.g., <Translated>...</Translated>)
         - Removal of <think>, <thinking> and <reasoning> blocks, including
           unclosed ones and orphan closing tags
+        - Removal of the reasoning formats of other models (<thought>,
+          [THINK], channels) at the start of the response or of the answer
         - Responses with several tagged blocks (e.g. the model echoed the
           prompt's example blocks): the last real block wins and the
           returned text never contains a literal tag
@@ -87,6 +123,13 @@ class TranslationExtractor:
         """
         self._tag_in = tag_in
         self._tag_out = tag_out
+        self._block_start_reasoning = re.compile(
+            rf"({re.escape(tag_in)}\s*)(?:(?:{_OTHER_BLOCK})\s*)+", re.DOTALL)
+        # The opening tag quoted in the middle of a sentence ("I kept the
+        # <TRANSLATION> tags"): words before it on its line, and after it a
+        # lowercase word or punctuation. A block that starts looks different.
+        self._tag_mention = re.compile(
+            rf"(?<=[^\W\d_])[ \t]*[ \t`'\"“«(]{re.escape(tag_in)}(?=[ \t]?[`'\"”».,;)…]|[ \t]+[a-z])")
 
     def extract(self, response: str, keep_thinking_text: bool = False) -> Optional[str]:
         """
@@ -142,12 +185,67 @@ class TranslationExtractor:
     def _clean(self, response: str, keep_thinking_text: bool = False) -> str:
         """The response without its reasoning and its code fence."""
         response = (response or "").strip()
+        response = self._remove_other_reasoning(response, keep_thinking_text)
         if keep_thinking_text:
             response = self._remove_outer_think_blocks(response)
         else:
             response = self._remove_think_blocks(response)
         # Some providers (e.g. Gemini) wrap the whole answer in ``` fences
-        return self._remove_markdown_code_blocks(response).strip()
+        response = self._remove_markdown_code_blocks(response).strip()
+        return self._remove_tag_mentions(response)
+
+    def _remove_other_reasoning(self, response: str, keep_thinking_text: bool) -> str:
+        """Remove the reasoning written in the formats of ``_OTHER_REASONING``.
+
+        With ``keep_thinking_text`` only what precedes a translation block is
+        removed: an untagged text may be the book's own.
+        """
+        rest = response
+        leading = _LEADING_OTHER_BLOCKS.match(rest)
+        if leading:
+            rest = rest[leading.end():]
+        elif _LEADING_OTHER_OPEN.match(rest):
+            # Never closed: it runs up to the last opening translation tag.
+            last_tag_in = rest.rfind(self._tag_in)
+            rest = rest[last_tag_in:] if last_tag_in >= 0 else ""
+        elif not keep_thinking_text:
+            rest = self._remove_orphan_reasoning(rest)
+        final = _HARMONY_FINAL.match(rest)
+        if final:
+            rest = _HARMONY_END.sub("", rest[final.end():])
+        if keep_thinking_text:
+            return rest if self._tag_in in rest else response
+        return self._block_start_reasoning.sub(r"\1", rest)
+
+    def _remove_orphan_reasoning(self, response: str) -> str:
+        """Drop the text before a closing marker whose opening one was lost."""
+        for opening, closing in _OTHER_REASONING[:-1]:
+            close = re.search(closing, response)
+            if close and not re.search(opening, response) \
+                    and self._tag_in not in response[:close.start()]:
+                return response[close.end():].lstrip()
+        return response
+
+    def _remove_tag_mentions(self, text: str) -> str:
+        """Remove the opening tags quoted in a note after a complete block.
+
+        Such a tag is not a second answer. Text that could be one is kept, so
+        an answer really cut off or split in parts is still seen as such.
+        """
+        opening = text.find(self._tag_in)
+        close = text.find(self._tag_out, opening) if opening >= 0 else -1
+        if close < 0:
+            return text
+        end = close + len(self._tag_out)
+        return text[:end] + self._tag_mention.sub(" ", text[end:])
+
+    def holds_other_reasoning(self, response: str) -> bool:
+        """True when ``response`` has a marker of ``_OTHER_REASONING`` where
+        :meth:`extract` would read it as reasoning."""
+        response = response or ""
+        return bool(_LEADING_OTHER_OPEN.match(response)
+                    or self._block_start_reasoning.search(response)
+                    or self._remove_orphan_reasoning(response) != response)
 
     def strip_reasoning(self, response: str) -> str:
         """The response without its reasoning blocks; "" when it is only that."""

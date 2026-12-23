@@ -167,6 +167,112 @@ async def test_reasoning_inside_the_answer_is_still_removed_for_other_books():
     assert outcome.text == FRENCH
 
 
+# -- reasoning formats of other models ------------------------------------------------
+
+WHY = "The user wants French. Captain is capitaine, pier is jetée."
+OTHER_REASONING = [
+    f"<thought>{WHY}</thought>",
+    f"<Thoughts>{WHY}</Thoughts>",
+    f"[THINK]{WHY}[/THINK]",
+    f"<seed:think>{WHY}</seed:think>",
+    f"◁think▷{WHY}◁/think▷",
+    f"<|channel>thought\n{WHY}<channel|>",
+    f"<|channel|>analysis<|message|>{WHY}<|end|><|start|>assistant<|channel|>final<|message|>",
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reasoning", OTHER_REASONING)
+async def test_other_reasoning_formats_never_reach_the_text(reasoning):
+    outcome, _ = await _ask(f"{reasoning}\n{FRENCH}")
+    assert (outcome.status, outcome.text) == (ChunkStatus.FALLBACK, FRENCH)
+    outcome, calls = await _ask(f"{reasoning}{IN}{FRENCH}{OUT}")
+    assert (outcome.text, calls) == (FRENCH, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [
+    f"{WHY}[/THINK]{FRENCH}",
+    f"{IN}<thought>{WHY}</thought>{FRENCH}{OUT}",
+    f"[THINK]I will answer {IN}Le port{OUT} or so[/THINK]{IN}{FRENCH}{OUT}",
+    f"<|channel|>final<|message|>{FRENCH}<|return|>",
+])
+async def test_other_reasoning_formats_partly_written(raw):
+    outcome, calls = await _ask(raw)
+    assert (outcome.text, calls) == (FRENCH, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opening", ["<thought>", "[THINK]", "<|channel>thought\n"])
+async def test_other_reasoning_never_closed_is_refused(opening):
+    outcome, calls = await _ask(f"{opening}{WHY} {FRENCH}")
+    assert (outcome.status, outcome.text, calls) == (ChunkStatus.TRUNCATED, None, 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source, answer", [
+    ("<pensée>Je dois fuir la ville.</pensée> Puis il sortit.",
+     "<thought>I must flee the city.</thought> Then he went out."),
+    ("[THINK]Je dois fuir la ville.[/THINK] Puis il sortit.",
+     "[THINK]I must flee the city.[/THINK] Then he went out."),
+    ("Je dois fuir la ville ce soir.</pensée> Puis il sortit.",
+     "I must flee the city tonight.</thought> Then he went out."),
+])
+async def test_similar_markup_of_the_book_is_kept(source, answer):
+    outcome, calls = await _ask(f"{IN}{answer}{OUT}", source=source)
+    assert (outcome.text, calls) == (answer, 1)
+    # Without the tags nothing tells it from reasoning: refused, never cut.
+    outcome, _ = await _ask(answer, source=source)
+    assert (outcome.status, outcome.text) == (ChunkStatus.REFUSED, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [
+    "The sign read [THINK] in large red letters above the old door.",
+    "He wrote <thought> on the wall, then left the room without a word.",
+    "[Think] said the sign above the old door, in large red letters.",
+])
+async def test_lone_marker_inside_the_text_is_kept(answer):
+    source = "Un panneau disait [RÉFLÉCHIS] en grandes lettres rouges au-dessus de la porte."
+    for raw in (f"{IN}{answer}{OUT}", answer):
+        outcome, calls = await _ask(raw, source=source)
+        assert (outcome.text, calls) == (answer, 1)
+
+
+# -- a note after the answer ------------------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("note", [
+    f"Note: I kept the {IN} tags as requested.",
+    f"Note: the text is between `{IN}` and `{OUT}`.",
+    f"(I used the {IN} and {OUT} tags as requested.)",
+])
+@pytest.mark.parametrize("raw_fallback", [True, False])
+async def test_note_quoting_the_tag_does_not_reject_the_answer(note, raw_fallback):
+    outcome, calls = await _ask(f"{IN}{FRENCH}{OUT}\n{note}", raw_fallback=raw_fallback)
+    assert (outcome.status, outcome.text, calls) == (ChunkStatus.OK, FRENCH, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rest", [
+    f"Then the end: {IN}Il pensait à son",
+    f"and then {IN} Il pensait à son",
+    f"and then {IN}\nil pensait à son",
+    f"and then {IN}{PART_2}{OUT}",
+    f"{IN}il pensait à son",
+])
+async def test_second_part_after_words_is_not_taken_for_a_note(rest):
+    outcome, calls = await _ask(f"{IN}{PART_1}{OUT}\n{rest}")
+    assert (outcome.ok, calls) == (False, 2)
+
+
+@pytest.mark.asyncio
+async def test_very_different_draft_is_still_refused():
+    draft = "Un marin arpentait le quai au crépuscule; son cadet ne reviendrait plus."
+    outcome, _ = await _ask(f"{IN}{draft}{OUT}{IN}{FRENCH}{OUT}")
+    assert outcome.status is ChunkStatus.REFUSED
+
+
 # -- Ollama streams --------------------------------------------------------------------
 
 def _line(text, done=False):

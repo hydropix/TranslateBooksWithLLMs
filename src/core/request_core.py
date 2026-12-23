@@ -29,7 +29,11 @@ from src.config import TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
 
 from .llm import ContextOverflowError, RepetitionLoopError
 from .llm.base import LLMResponse, empty_answer_cause
-from .llm.utils.extraction import TranslationExtractor, contains_thinking_tag
+from .llm.utils.extraction import (
+    TranslationExtractor,
+    contains_thinking_tag,
+    may_hold_other_reasoning_marker,
+)
 
 
 # --- Raw-response fallback guards (plain-text mode) ---------------------------
@@ -117,6 +121,13 @@ def source_holds_thinking_tag(source_text: str) -> bool:
     return contains_thinking_tag(html.unescape(source_text or ""))
 
 
+def keeps_reasoning_markup(raw: str, source_text: str) -> bool:
+    """True when what looks like reasoning in ``raw`` may be the book's text."""
+    return source_holds_thinking_tag(source_text) or (
+        _EXTRACTOR.holds_other_reasoning(raw)
+        and may_hold_other_reasoning_marker(html.unescape(source_text or "")))
+
+
 def strip_reasoning(raw: str) -> str:
     """``raw`` without the model's reasoning ("" when there is nothing else)."""
     return _EXTRACTOR.strip_reasoning(raw)
@@ -128,7 +139,7 @@ def extract_answer(client: Any, raw: str, source_text: str) -> Optional[str]:
     Reasoning blocks are normally removed wherever they are. When the source
     itself contains such a tag, the ones inside the answer are its content.
     """
-    if source_holds_thinking_tag(source_text):
+    if keeps_reasoning_markup(raw, source_text):
         return _EXTRACTOR.extract(raw, keep_thinking_text=True)
     return client.extract_translation(raw)
 
@@ -377,7 +388,6 @@ async def request_chunk(
     # once the context cannot (or need not) grow (on cloud providers this is
     # usually transient, #354), or split in several blocks.
     retry_left = True
-    keep_thinking = source_holds_thinking_tag(source_text)
     while True:
         kwargs = {"system_prompt": prompt.system}
         if model:
@@ -475,6 +485,7 @@ async def request_chunk(
             return ChunkOutcome(ChunkStatus.TRUNCATED, response=response,
                                 detail="output token limit")
 
+        keep_thinking = keeps_reasoning_markup(raw, source_text)
         text = extract_answer(client, raw, source_text)
         cut_off = _EXTRACTOR.is_cut_off(raw, keep_thinking)
         if text and text.strip() and not cut_off:
@@ -542,7 +553,8 @@ async def request_chunk(
             return ChunkOutcome(ChunkStatus.UNEXTRACTABLE, response=response,
                                 detail="tags missing")
 
-        if keep_thinking and contains_thinking_tag(raw):
+        if keep_thinking and (contains_thinking_tag(raw)
+                              or _EXTRACTOR.holds_other_reasoning(raw)):
             _log(log_callback, labels.rejected,
                  f"⚠️ Untagged response rejected: its reasoning cannot be told apart "
                  f"from the text. {labels.on_failure}")

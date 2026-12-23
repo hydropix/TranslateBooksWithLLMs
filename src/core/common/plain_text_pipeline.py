@@ -17,6 +17,7 @@ markers (src/core/common/emphasis_markers.py). The post-processing below lets
 those markers through; whether they are well formed is decided per paragraph
 at rebuild time, not here.
 """
+import asyncio
 import math
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -35,7 +36,7 @@ from src.core.epub.xhtml_translation_state import (
     CHUNK_UNTRANSLATED,
     unfinished_chunk_indices,
 )
-from src.core.common.parallel import aclosing, iter_ordered_concurrent
+from src.core.common.parallel import aclosing, iter_ordered_concurrent, save_on_cancel
 from src.core.llm.exceptions import RateLimitError
 from src.core.progress import ProgressReporter
 from src.prompts.prompts import PLAIN_TEXT_EXPECTED_PARAGRAPHS_OPTION
@@ -858,7 +859,9 @@ async def translate_paragraphs_plain(
     # Continuous concurrency with in-order delivery (see iter_ordered_concurrent).
     # aclosing() is required: the rate-limit branch breaks out of the loop, and
     # only closing the generator cancels the requests still in flight.
-    async with aclosing(iter_ordered_concurrent(
+    async with save_on_cancel(
+        lambda: _run_checkpoint_hook(_contiguous_len())
+    ), aclosing(iter_ordered_concurrent(
         pending, workers, _translate_chunk, check_interruption_callback
     )) as stream:
         async for i, result in stream:
@@ -1079,6 +1082,10 @@ async def translate_paragraphs_plain(
                     stats.successful_first_try = max(0, stats.successful_first_try - 1)
                     rate_limit_error = exc
                     break
+                except (asyncio.CancelledError, KeyboardInterrupt):
+                    # Stopped during the repair: segment i is not finished.
+                    translated_parts[i], statuses[i] = slot_before, status_before
+                    raise
 
             stats.record_processed()
             stats.report_progress(progress)

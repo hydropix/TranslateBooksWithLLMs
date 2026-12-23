@@ -135,6 +135,33 @@ async def test_unsaved_progress_is_reported_not_announced_as_saved(monkeypatch):
     assert 'xhtml_checkpoint_saved' not in events
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('finished', [2, 7])
+async def test_ctrl_c_keeps_every_finished_chunk(cm, monkeypatch, finished):
+    """Ctrl+C cancels the task between two periodic saves (one every 5 chunks)."""
+    reached = asyncio.Event()
+
+    async def fake(text, *args, chunk_index=None, **kwargs):
+        if chunk_index == finished:
+            reached.set()
+            await asyncio.Event().wait()
+        return text.upper()
+
+    monkeypatch.setattr(chunk_loop, 'translate_chunk_with_fallback', fake)
+    chunks = [{'text': f'hello {i}', 'local_tag_map': {}, 'global_indices': []} for i in range(9)]
+    task = asyncio.ensure_future(run_chunk_loop(
+        chunks, checkpoint_manager=cm, translation_id='job', file_href='c.xhtml',
+        source_language='English', target_language='French', model_name='m'))
+    await asyncio.wait_for(reached.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    state = cm.load_xhtml_partial_state('job', 'c.xhtml')
+    assert state.current_chunk_index == finished
+    assert state.translated_chunks == [f'HELLO {i}' for i in range(finished)]
+
+
 # -- .env ----------------------------------------------------------------------
 
 def test_new_setting_is_not_glued_to_a_last_line_without_newline(tmp_path, monkeypatch):

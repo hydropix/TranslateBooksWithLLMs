@@ -230,6 +230,11 @@ class _ChunkPass:
             return False
         return True
 
+    def save_delivered(self) -> None:
+        """Persist the chunks delivered so far, when the pass stops early."""
+        if self.slots.has_first_result():
+            self.save_state()
+
     async def translate_one(self, i: int) -> str:
         chunk = self.chunks[i]
 
@@ -300,7 +305,7 @@ class _ChunkPass:
         of the loop, and only closing the generator cancels the requests still
         in flight.
         """
-        from src.core.common.parallel import aclosing, iter_ordered_concurrent
+        from src.core.common.parallel import aclosing, iter_ordered_concurrent, save_on_cancel
         from src.core.llm.exceptions import RateLimitError
 
         # EPUB chunks carry no cross-chunk translation context (the prompt is
@@ -310,7 +315,7 @@ class _ChunkPass:
         workers = max(1, int(self.settings.parallel_workers))
         rate_limit_error = None
         delivered = 0
-        async with aclosing(iter_ordered_concurrent(
+        async with save_on_cancel(self.save_delivered), aclosing(iter_ordered_concurrent(
             pending, workers, self.translate_one, self.settings.check_interruption
         )) as stream:
             async for i, result in stream:
@@ -321,8 +326,7 @@ class _ChunkPass:
                 if isinstance(result, Exception):
                     # Non-rate-limit errors propagate as before (after persisting
                     # the contiguous prefix already delivered).
-                    if self.slots.has_first_result():
-                        self.save_state()
+                    self.save_delivered()
                     raise result
                 self.on_delivered(i, result, pending[-1])
                 delivered += 1
@@ -332,8 +336,7 @@ class _ChunkPass:
             # propagate to let the caller pause/resume. current_chunk_index
             # still means "first never-attempted chunk", so the resumed pass
             # restarts at the chunk that hit the limit.
-            if self.slots.has_first_result():
-                self.save_state()
+            self.save_delivered()
             raise rate_limit_error
         return delivered
 

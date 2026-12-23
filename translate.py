@@ -82,6 +82,11 @@ class CliJobSinks(JobSinks):
     def job_rate_limited(self, job, message):
         self.logger.error(message, LogType.ERROR_DETAIL, {'details': message, 'input_file': job.input_path})
 
+    def job_option_rejected(self, job, message):
+        message = (f"--strict stopped the job: {message}. Set REASONING_EFFORT to a level the model "
+                   f"accepts or leave it empty, or run without --strict.")
+        self.logger.error(message, LogType.ERROR_DETAIL, {'details': message, 'input_file': job.input_path})
+
     def job_failed(self, job, error):
         self.logger.error(f"Translation failed: {error}", LogType.ERROR_DETAIL,
                           {'details': error, 'input_file': job.input_path})
@@ -251,17 +256,20 @@ def _warn_missing_resume_snapshots(job: JobConfig, logger) -> None:
 
 
 def run_cli_job(job: JobConfig, logger, *, translation_id=None, checkpoint_manager=None,
-                is_resume=False, engines=None) -> JobResult:
+                is_resume=False, engines=None, strict=False) -> JobResult:
     """Run a job from the command line and return its result."""
     checkpoint_manager = checkpoint_manager or CheckpointManager()
     translation_id = translation_id or f"cli_{uuid.uuid4().hex[:8]}"
     runner = JobRunner(job, translation_id=translation_id, checkpoint_manager=checkpoint_manager,
                        sinks=CliJobSinks(logger), is_resume=is_resume, glossary_store=_cli_glossary_store,
-                       temp_dir=job.output_dir or None, engines=engines)
+                       temp_dir=job.output_dir or None, engines=engines, strict=strict)
     result = asyncio.run(runner.run())
     nothing_translated = bool(result.verdict and result.verdict.nothing_translated)
     if (result.status in (JobStatus.RATE_LIMITED, JobStatus.INTERRUPTED, JobStatus.PARTIAL)
-            or nothing_translated):
+            or nothing_translated
+            # Stopped during the auto glossary/style: there is no checkpoint yet.
+            or (result.status is JobStatus.OPTION_REJECTED
+                and checkpoint_manager.load_checkpoint(translation_id))):
         logger.info(f"Resume this job later with: python translate.py --resume {translation_id}")
     return result
 
@@ -291,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--openai_api_endpoint", default=OPENAI_API_ENDPOINT, help="Endpoint used by the openai provider when --api_endpoint is not given (default: OPENAI_API_ENDPOINT from .env).")
     parser.add_argument("--nim_api_endpoint", default=NIM_API_ENDPOINT, help="Endpoint used by the nim provider when --api_endpoint is not given (default: NIM_API_ENDPOINT from .env).")
     parser.add_argument("--parallel", type=int, default=PARALLEL_TRANSLATIONS, metavar="N", help=f"Number of chunks translated concurrently (default: {PARALLEL_TRANSLATIONS}). Only cloud providers benefit; local providers (Ollama) are forced to 1. Values > 1 drop cross-chunk context chaining.")
-    parser.add_argument("--strict", action="store_true", help="Fail before translation when the CLI emits a ⚠️ notice that an option is ignored. With --resume, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used.")
+    parser.add_argument("--strict", action="store_true", help="Fail before translation when the CLI emits a ⚠️ notice that an option is ignored. With --resume, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used. Also stops the job (exit code 2) as soon as the reasoning effort set in REASONING_EFFORT cannot be applied to the model.")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output.")
     parser.add_argument("--failure-report", action="store_true", dest="failure_report", help="When the job finishes, write '<output name>.report.txt' next to the output listing the chunks left untranslated or with approximate tag placement, per file (default: WRITE_FAILURE_REPORT from .env, false).")
 
@@ -354,7 +362,8 @@ def main(argv=None) -> int:
             _check_strict_inputs(job, parser, is_resume=True)
         _warn_missing_resume_snapshots(job, logger)
         return run_cli_job(job, logger, translation_id=args.resume,
-                           checkpoint_manager=checkpoint_manager, is_resume=True).exit_code
+                           checkpoint_manager=checkpoint_manager, is_resume=True,
+                           strict=args.strict).exit_code
 
     if not args.input:
         parser.error("the following arguments are required: -i/--input (or --resume JOB_ID)")
@@ -383,7 +392,7 @@ def main(argv=None) -> int:
             logger.info(notice)
     if job.is_term_fix:
         _check_term_fix_rules(job, parser, logger)
-    return run_cli_job(job, logger).exit_code
+    return run_cli_job(job, logger, strict=args.strict).exit_code
 
 
 if __name__ == "__main__":

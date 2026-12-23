@@ -162,11 +162,6 @@ class OpenRouterProvider(OpenAIChatProvider):
 
         return await type(self)._catalog.get(fetch)
 
-    def _opted_in_effort(self) -> str:
-        """REASONING_EFFORT normalised; "" when unset or "none" (not opted in)."""
-        wanted = (self.effective_reasoning_effort() or "").strip().lower()
-        return "" if wanted == "none" else wanted
-
     @staticmethod
     def _supported_efforts(model_info: Dict[str, Any]) -> List[str]:
         return (model_info.get("reasoning") or {}).get("supported_efforts") or []
@@ -177,7 +172,7 @@ class OpenRouterProvider(OpenAIChatProvider):
             return {}
 
         supported = self._supported_efforts(model_info)
-        wanted = self._opted_in_effort()
+        wanted = self._chosen_effort()
         if wanted and wanted in supported:
             return {"effort": wanted}
 
@@ -195,7 +190,7 @@ class OpenRouterProvider(OpenAIChatProvider):
     async def _get_reasoning_override(self, model: Optional[str] = None) -> Dict[str, Any]:
         """Return the `reasoning` request value for the model ({} = send none)."""
         model = model or self.model
-        wanted = self._opted_in_effort()
+        wanted = self._chosen_effort()
         if not self.disable_thinking and not wanted:
             return {}
 
@@ -208,23 +203,35 @@ class OpenRouterProvider(OpenAIChatProvider):
         cache_key = (model, wanted, self.disable_thinking)
         cached = OpenRouterProvider._reasoning_overrides.get(cache_key)
         if cached is not None:
+            if cached.get("effort") != wanted:
+                self._stop_if_strict(model, wanted, "OpenRouter does not list it for this model")
             return dict(cached)
 
         catalog = await self._load_model_catalog()
         if catalog is None:
+            self._stop_if_strict(model, wanted, "the OpenRouter model catalog, which lists the "
+                                 "levels the model accepts, could not be read; try again later")
+            if wanted:
+                logger.warning(f"[OpenRouter] the model catalog could not be read"
+                               f"{self._effort_note(wanted)} to '{model}'")
             return {}
 
         model_info = catalog.get(model)
         if model_info is None:
+            self._stop_if_strict(model, wanted, "the model is not in the OpenRouter catalog")
             logger.warning(f"[OpenRouter] '{model}' is not in the model catalog; "
-                           f"reasoning stays at the model default")
+                           f"reasoning stays at the model default{self._effort_note(wanted)}")
             override = {}
         else:
             supports = "reasoning" in (model_info.get("supported_parameters") or [])
             listed = wanted in self._supported_efforts(model_info)
-            if wanted and supports and not listed:
+            if wanted and not (supports and listed):
+                levels = ", ".join(self._supported_efforts(model_info)) if supports else ""
+                self._stop_if_strict(model, wanted, "OpenRouter does not list it for this model "
+                                     f"(listed levels: {levels or 'none'})")
                 logger.warning(f"[OpenRouter] '{model}' does not list reasoning effort "
-                               f"'{wanted}'; using the default behaviour instead")
+                               f"'{wanted}'; using the default behaviour instead"
+                               f"{self._effort_note(wanted)}")
             if not self.disable_thinking and not (wanted and supports and listed):
                 override = {}
             else:

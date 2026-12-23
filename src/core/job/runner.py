@@ -138,6 +138,9 @@ class JobSinks:
     def job_rate_limited(self, job: JobConfig, message: str) -> None:
         """Terminal for this run: paused on a rate limit, resumable."""
 
+    def job_option_rejected(self, job: JobConfig, message: str) -> None:
+        """Terminal for this run: a strict job's option could not be applied."""
+
     def job_failed(self, job: JobConfig, error: str) -> None:
         """Terminal: an exception aborted the job."""
 
@@ -177,6 +180,8 @@ class JobRunner:
         temp_dir: Where an inline-text job writes its temporary input.
         engines: Optional overrides of ``translate_file`` / ``refine_file`` /
             ``term_fix_file`` (tests).
+        strict: Stop the job when the reasoning effort chosen by the user
+            cannot be applied, instead of continuing without it.
     """
 
     def __init__(self, job: JobConfig, *, translation_id: str, checkpoint_manager,
@@ -184,7 +189,8 @@ class JobRunner:
                  glossary_store: Optional[Callable[[], Any]] = None,
                  custom_instructions_dir: Optional[Path] = None,
                  temp_dir: Optional[str] = None,
-                 engines: Optional[Dict[str, Callable]] = None):
+                 engines: Optional[Dict[str, Callable]] = None,
+                 strict: bool = False):
         self.job = job
         self.translation_id = translation_id
         self.checkpoint_manager = checkpoint_manager
@@ -194,6 +200,7 @@ class JobRunner:
         self.custom_instructions_dir = custom_instructions_dir or (Path(os.getcwd()) / 'Custom_Instructions')
         self.temp_dir = temp_dir
         self._engines = engines or {}
+        self.strict = strict
         self._terminal = False
         self._temp_input: Optional[str] = None
         self._started_at = time.time()
@@ -204,14 +211,17 @@ class JobRunner:
 
     async def run(self) -> JobResult:
         from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
-        from src.core.llm.exceptions import RateLimitError
-        from src.core.llm.policy import begin_job_retry_policy, end_job_retry_policy
+        from src.core.llm.exceptions import RateLimitError, ReasoningEffortRejectedError
+        from src.core.llm.policy import (
+            begin_job_retry_policy, end_job_retry_policy, strict_reasoning_effort,
+        )
 
         cost_token = None
         if self.job.llm_provider == 'openrouter':
             _, cost_token = begin_job_cost_tracking(self.sinks.on_cost)
         # Per-job retry/timeout policy: every provider built during the job.
         policy_token = begin_job_retry_policy(self.job.retry_policy())
+        strict_token = strict_reasoning_effort.set(self.strict)
         heartbeat = asyncio.ensure_future(self._heartbeat())
         try:
             if not self.is_resume:
@@ -221,10 +231,14 @@ class JobRunner:
                 try:
                     result = await self._execute()
                     return await self._finalize(result)
+                except ReasoningEffortRejectedError:
+                    raise
                 except RateLimitError as e:
                     if await self._should_auto_resume(e):
                         continue
                     return self._pause_on_rate_limit(e)
+        except ReasoningEffortRejectedError as e:
+            return self._stop_on_rejected_effort(e)
         except Exception as e:
             return await self._fail(e)
         finally:
@@ -232,6 +246,7 @@ class JobRunner:
             if cost_token is not None:
                 end_job_cost_tracking(cost_token)
             end_job_retry_policy(policy_token)
+            strict_reasoning_effort.reset(strict_token)
             self._remove_temp_input()
             if not self._terminal:
                 # Cancelled or crashed before any terminal status: never leave
@@ -594,6 +609,15 @@ class JobRunner:
         self.sinks.emit_stats({'elapsed_time': time.time() - self._started_at})
         self.sinks.job_rate_limited(self.job, message)
         return JobResult(status=JobStatus.RATE_LIMITED, output_path=self.job.output_path,
+                         error=message, stats=self.sinks.current_stats())
+
+    def _stop_on_rejected_effort(self, error) -> JobResult:
+        """Strict job: keep the checkpoint (if the job got that far) and stop."""
+        message = str(error)
+        self._mark('mark_interrupted')
+        self.sinks.emit_stats({'elapsed_time': time.time() - self._started_at})
+        self.sinks.job_option_rejected(self.job, message)
+        return JobResult(status=JobStatus.OPTION_REJECTED, output_path=self.job.output_path,
                          error=message, stats=self.sinks.current_stats())
 
     # -- failure -----------------------------------------------------------

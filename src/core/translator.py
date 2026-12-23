@@ -15,7 +15,7 @@ from src.prompts.prompts import (
     PLAIN_TEXT_KEEP_EMPHASIS_OPTION, generate_translation_prompt, generate_refinement_prompt,
 )
 from src.core.common.emphasis_markers import remove_markers
-from .llm import RateLimitError, LLMResponse
+from .llm import RateLimitError, ReasoningEffortRejectedError, LLMResponse
 from .request_core import (
     ChunkStatus,
     ContextBudget,
@@ -927,7 +927,7 @@ async def refine_chunks(
                     runtime_state=runtime_state,
                 )
             except RateLimitError as e:
-                if log_callback:
+                if log_callback and not isinstance(e, ReasoningEffortRejectedError):
                     retry_msg = f" (retry after ~{e.retry_after}s)" if e.retry_after else ""
                     log_callback("rate_limit_pause",
                         f"⏸️ Rate limited by {e.provider or 'API'}{retry_msg}. "

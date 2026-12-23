@@ -50,6 +50,7 @@ from src.config import (
 # The name is private, but this is a sibling module of the same package, and a
 # same-package private reference is cheaper than promoting a public alias that
 # only this call site would use.
+from ..llm.exceptions import ReasoningEffortRejectedError
 from .cjk_typography import _CJK_CSS_RE as _CJK_CHAR_RE, is_cjk_language
 
 # Field delimiters for the single request. Deliberately not `<TITLE>`: a book
@@ -385,6 +386,8 @@ async def _fetch_payload(
     try:
         payload = await _request_metadata_translation(
             llm_client, system_prompt, user_prompt)
+    except ReasoningEffortRejectedError:
+        raise
     except Exception as exc:
         _set_reason(result, 'llm_error')
         _log(log_callback, "epub_metadata_translation_failed",

@@ -137,7 +137,7 @@ async def refine_docx_file(job: JobConfig, ctx: JobContext) -> bool:
                             source_docx_path=input_filepath)
                 if log_callback:
                     log_callback("refine_partial_saved",
-                                 f"💾 Partial refined output saved before rate-limit pause: '{output_filepath}'")
+                                 f"💾 Partial refined output saved before the pause: '{output_filepath}'")
             raise
 
         if check_interruption_callback and check_interruption_callback():

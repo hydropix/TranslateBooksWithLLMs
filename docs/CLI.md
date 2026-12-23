@@ -106,7 +106,7 @@ Without it, the `openai` and `nim` providers use their own endpoint below, read 
 
 | Option | Description |
 |--------|-------------|
-| `--strict` | Exit with code 2 before translation if the CLI emits a ⚠️ notice that an option is ignored. With `--resume`, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used. |
+| `--strict` | Exit with code 2 before translation if the CLI emits a ⚠️ notice that an option is ignored. With `--resume`, also reject a custom-instruction or glossary selection that was not stored successfully. New jobs always reject explicitly selected presets or glossaries that cannot be used. Also stops the job when the level set in `REASONING_EFFORT` cannot be applied (see [Exit Code and Resume](#exit-code-and-resume)). |
 | `--no-color` | Disable colored output |
 
 ### Exit Code and Resume
@@ -116,6 +116,8 @@ The command exits with `0` only when every unit was translated and the output wa
 ```bash
 python translate.py --resume cli_1a2b3c4d
 ```
+
+With `--strict`, a job also stops, with exit code `2`, as soon as the reasoning effort you set in `REASONING_EFFORT` turns out not to apply: the provider rejects it, OpenRouter does not list it for the model, or the OpenRouter catalog cannot be read. The message names the model and the level. Work already done is kept: change or clear `REASONING_EFFORT` (or drop `--strict`) and run the `--resume` command that is printed. If the job stops during `--auto-glossary` or `--auto-style`, nothing has been translated yet and no resume command is printed: run the original command again. Without `--strict`, the job continues and the ⚠️ warning says the level is not applied. The "off" value TBL sends by itself and `temperature` never stop a job.
 
 `--resume` re-enters the phase that was running (a job paused during its `--refine` pass resumes the refinement, not the translation). API keys are never stored with the checkpoint: pass them again or keep them in `.env`.
 
@@ -293,4 +295,4 @@ TTS_OUTPUT_FORMAT=opus
 |------|---------|
 | 0 | Success |
 | 1 | Error (check console output) |
-| 2 | Invalid CLI usage, an unusable explicitly selected preset/glossary on a new job, or a `--strict` preflight rejection |
+| 2 | Invalid CLI usage, an unusable explicitly selected preset/glossary on a new job, a `--strict` preflight rejection, or a job stopped by `--strict` because the chosen reasoning effort cannot be applied |

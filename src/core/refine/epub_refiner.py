@@ -115,7 +115,7 @@ def _save_partial_epub(temp_dir: str, output_filepath: str,
         return
     if log_callback:
         log_callback("refine_partial_saved",
-                     f"💾 Partial refined output saved before rate-limit pause: '{partial_path}'")
+                     f"💾 Partial refined output saved before the pause: '{partial_path}'")
 
 
 async def refine_epub_file(job: JobConfig, ctx: JobContext) -> bool:

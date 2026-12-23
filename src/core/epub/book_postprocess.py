@@ -12,6 +12,7 @@ from lxml import etree
 
 from src.config import EPUB_SCRIPT_NORMALIZATION_ENABLED, EPUB_TRANSLATE_METADATA_ENABLED
 
+from ..llm.exceptions import ReasoningEffortRejectedError
 from ..post_processor import clean_residual_tag_placeholders
 from .archive import repackage_epub, serialize_xhtml
 from .book_state import BookRunState
@@ -72,6 +73,8 @@ async def translate_packaging_metadata(run: EpubRun, manifest_data: Dict) -> Non
             model_name=run.model_name,
             log_callback=run.log_callback
         )
+    except ReasoningEffortRejectedError:
+        raise
     except Exception as e_meta:
         run.log("epub_metadata_translation_failed",
                 f"⚠️ Packaging metadata localization "

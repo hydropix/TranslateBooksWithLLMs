@@ -20,7 +20,7 @@ import logging
 from typing import Any, Callable, Dict, Optional
 
 from src.core import auto_prep
-from src.core.llm.exceptions import LLMClientConfigError
+from src.core.llm.exceptions import LLMClientConfigError, ReasoningEffortRejectedError
 from src.utils.custom_instructions import is_safe_filename, load_custom_instructions
 
 _logger = logging.getLogger(__name__)
@@ -191,7 +191,8 @@ async def apply_auto_prep(job, prompt_options: Dict[str, Any], log_callback,
 
     Invariants:
       - any unexpected error is logged and swallowed: this can never make a
-        translation job fail;
+        translation job fail. The one exception is
+        ReasoningEffortRejectedError, raised only under the CLI's --strict;
       - only ``prompt_options`` is mutated;
       - no LLM client is created and ``progress_callback`` is not called when
         neither pass is wanted.
@@ -278,5 +279,7 @@ async def apply_auto_prep(job, prompt_options: Dict[str, Any], log_callback,
                 prompt_options.update(fragment)
         finally:
             _signal(False)
+    except ReasoningEffortRejectedError:
+        raise
     except Exception as exc:
         log_callback("auto_prep_error", f"⚠️ Auto mode failed: {exc} — translating without it.")

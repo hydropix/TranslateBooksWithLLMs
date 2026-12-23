@@ -139,7 +139,7 @@ async def refine_txt_file(
             parts, structured_chunks, output_filepath, log_callback)
         if written and log_callback:
             log_callback("refine_partial_saved",
-                         f"💾 Partial refined output saved before rate-limit pause: '{output_filepath}'")
+                         f"💾 Partial refined output saved before the pause: '{output_filepath}'")
         raise
 
     if not await _write_refined_output(

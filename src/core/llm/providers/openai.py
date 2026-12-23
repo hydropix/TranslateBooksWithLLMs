@@ -83,11 +83,6 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
         return (address.is_loopback or address.is_private
                 or (address.version == 4 and address in _SHARED_ADDRESS_SPACE))
 
-    def _opted_in_reasoning_effort(self) -> str:
-        """The reasoning level the user asked for, "" when reasoning is Off."""
-        effort = (self.effective_reasoning_effort() or "").strip().lower()
-        return "" if effort == "none" else effort
-
     @staticmethod
     def _normalize_endpoint(endpoint: str) -> str:
         """
@@ -116,7 +111,7 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
         # No top-level "thinking" key: strict servers such as Unsloth Studio
         # validate it as an object and reject a boolean with HTTP 400 (#339).
         if not self._is_official_openai_endpoint() and self._is_local_endpoint():
-            thinking = bool(self._opted_in_reasoning_effort())
+            thinking = bool(self._chosen_effort())
             return {
                 "enable_thinking": thinking,
                 "chat_template_kwargs": {"enable_thinking": thinking},
@@ -136,7 +131,7 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
     async def _optional_params(self, request: LLMRequest) -> Dict[str, Any]:
         params = await super()._optional_params(request)
         if self._sends_local_reasoning_effort():
-            params["reasoning_effort"] = self._opted_in_reasoning_effort() or "none"
+            params["reasoning_effort"] = self._chosen_effort() or "none"
         return params
 
     async def _retry_without_optional_params(self, error: ProviderError,
@@ -154,11 +149,17 @@ class OpenAICompatibleProvider(OpenAIChatProvider):
             unnamed = (error.status_code in (400, 422)
                        and not any(name in text for name in optional))
             if (named and error.status_code in (400, 422, 500)) or unnamed:
+                effort = self._chosen_effort_in(optional, ["reasoning_effort"])
                 if named:
+                    self._stop_if_strict(request.model, effort,
+                                         f"the server rejected it ({self._error_detail(error)})")
                     self._rejected_optional.setdefault(request.model, set()).add("reasoning_effort")
+                else:
+                    request.state["effort_ruled_out"] = effort
                 self._log("llm_params_rejected",
                           f"⚠️ [{self.display_name}] HTTP {error.status_code} for '{request.model}'; "
-                          f"retrying without reasoning_effort", level=logging.INFO)
+                          f"retrying without reasoning_effort{self._effort_note(effort)}",
+                          level=logging.INFO)
                 request.state["optional"] = {
                     k: v for k, v in optional.items() if k != "reasoning_effort"}
                 return True

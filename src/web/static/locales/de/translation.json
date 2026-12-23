@@ -85,6 +85,8 @@
   "file_upload_failed": "Hochladen der Datei '{{name}}' fehlgeschlagen: {{error}}",
   "file_duplicate": "Datei '{{name}}' ist bereits in der Liste.",
   "file_uploaded_lang_not_in_list": "Datei '{{name}}' ({{type}}) hochgeladen. Sprache erkannt, aber nicht in Liste: {{lang}}",
+  "source_encoding_guessed": "Diese Datei ist nicht in UTF-8: Sie wird als {{encoding}} gelesen, die wahrscheinlichste Kodierung. Einige Akzente oder Buchstaben können falsch sein. Speichern Sie die Datei in diesem Fall erneut als UTF-8 und versuchen Sie es noch einmal.",
+  "source_encoding_unreadable": "Unlesbare Zeichen, ersetzt durch �: {{total}}.",
 
   "no_file_uploaded_yet": "Noch keine Datei hochgeladen. Laden Sie eine Datei hoch, um ihre Sprache automatisch zu erkennen.",
   "file_not_in_queue": "Datei nicht in der Warteschlange gefunden.",

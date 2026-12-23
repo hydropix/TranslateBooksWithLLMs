@@ -50,7 +50,9 @@ class TxtAdapter(FormatAdapter):
         """
         try:
             # Read the entire file
-            self.text = read_text_file(self.input_file_path)
+            self.warnings = []
+            self.text = read_text_file(self.input_file_path, warnings=self.warnings,
+                                       encoding=self.config.get('source_encoding'))
 
             # Split into chunks using token chunker
             from src.core.text_processor import split_text_into_chunks

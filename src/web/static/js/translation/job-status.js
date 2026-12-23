@@ -18,6 +18,7 @@ export function buildTerminalPayload(translationId, data) {
         output_filename: config.output_filename,
         output_dir: path.slice(0, Math.max(0, path.lastIndexOf('/'), path.lastIndexOf('\\'))),
         file_type: config.file_type,
+        source_encoding: config.source_encoding,
         model: config.model,
         llm_provider: config.llm_provider,
         llm_api_endpoint: config.llm_api_endpoint,

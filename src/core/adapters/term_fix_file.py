@@ -71,9 +71,11 @@ def _resolve_type(input_filepath: str) -> str:
 class _TextDocument:
     """TXT / Markdown / SRT: one unit, the whole file."""
 
-    def __init__(self, path: str):
-        # newline='' keeps CRLF/LF exactly as in the file.
-        self.units = [read_text_file(path, universal_newlines=False)]
+    def __init__(self, path: str, encoding: Optional[str] = None,
+                 warnings: Optional[List[str]] = None):
+        # CRLF/LF stay exactly as in the file.
+        self.units = [read_text_file(path, universal_newlines=False,
+                                     encoding=encoding, warnings=warnings)]
         self.locate = line_locator(self.units[0])
 
     def write(self, output_path: str, result: TermFixResult) -> None:
@@ -186,13 +188,14 @@ class _DocxDocument:
         self.document.save(output_path)
 
 
-def _load(input_filepath: str):
+def _load(input_filepath: str, encoding: Optional[str] = None,
+          warnings: Optional[List[str]] = None):
     file_type = _resolve_type(input_filepath)
     if file_type == "epub":
         return _EpubDocument(input_filepath)
     if file_type == "docx":
         return _DocxDocument(input_filepath)
-    return _TextDocument(input_filepath)
+    return _TextDocument(input_filepath, encoding, warnings)
 
 
 async def scan_file(input_filepath: str, rules: Sequence[TermRule]) -> List[RuleScan]:
@@ -243,7 +246,10 @@ async def term_fix_file(
     if not input_filepath or not os.path.exists(input_filepath):
         raise FileNotFoundError(input_filepath)
 
-    document = _load(input_filepath)
+    warnings: List[str] = []
+    document = _load(input_filepath, job.source_codec, warnings)
+    for warning in warnings:
+        log("input_warning", f"⚠️ {warning}")
     log("term_fix_start",
         f"Term fix ({mode}): {len(rules)} rule(s) over {len(document.units)} text unit(s)")
 

@@ -202,6 +202,7 @@ async def translate_file(job: JobConfig, ctx: JobContext) -> JobResult:
         'min_chunk_size': job.min_chunk_size,
         'max_tokens_per_chunk': job.max_tokens_per_chunk,
         'prompt_options': job.engine_prompt_options(),
+        'source_encoding': job.source_codec,
     }
 
     adapter = adapter_class(

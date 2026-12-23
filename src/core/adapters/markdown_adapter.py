@@ -52,7 +52,9 @@ class MarkdownAdapter(FormatAdapter):
             with open(self.input_file_path, 'rb') as f:
                 raw = f.read()
             # Bytes are decoded without newline translation so CRLF survives.
-            text = decode_text(raw)
+            self.warnings = []
+            text = decode_text(raw, warnings=self.warnings,
+                               encoding=self.config.get('source_encoding'))
             if text.startswith(_BOM):
                 self.bom, text = _BOM, text[1:]
             self.text = text

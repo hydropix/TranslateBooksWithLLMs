@@ -85,6 +85,8 @@
   "file_upload_failed": "Échec du téléversement du fichier '{{name}}' : {{error}}",
   "file_duplicate": "Le fichier '{{name}}' est déjà dans la liste.",
   "file_uploaded_lang_not_in_list": "Fichier '{{name}}' ({{type}}) téléversé. Langue détectée mais absente de la liste : {{lang}}",
+  "source_encoding_guessed": "Ce fichier n'est pas en UTF-8 : il est lu en {{encoding}}, l'encodage le plus probable. Des accents ou des lettres peuvent être faux. Dans ce cas, réenregistrez le fichier en UTF-8 et recommencez.",
+  "source_encoding_unreadable": "Caractères illisibles remplacés par � : {{total}}.",
 
   "no_file_uploaded_yet": "Aucun fichier téléversé pour le moment. Téléversez un fichier pour détecter automatiquement sa langue.",
   "file_not_in_queue": "Fichier introuvable dans la file d'attente.",

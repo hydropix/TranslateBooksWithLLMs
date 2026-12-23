@@ -85,6 +85,8 @@
   "file_upload_failed": "上传文件 '{{name}}' 失败：{{error}}",
   "file_duplicate": "文件 '{{name}}' 已在列表中。",
   "file_uploaded_lang_not_in_list": "文件 '{{name}}'（{{type}}）已上传。检测到语言但不在列表中：{{lang}}",
+  "source_encoding_guessed": "此文件不是 UTF-8 编码：已按最可能的编码 {{encoding}} 读取，部分字符可能有误。如有错误，请将文件重新保存为 UTF-8 后重试。",
+  "source_encoding_unreadable": "无法读取并替换为 � 的字符数：{{total}}。",
 
   "no_file_uploaded_yet": "尚未上传文件。上传文件以自动检测其语言。",
   "file_not_in_queue": "队列中未找到该文件。",

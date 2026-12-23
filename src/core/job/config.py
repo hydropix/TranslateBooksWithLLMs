@@ -316,6 +316,12 @@ class JobConfig:
         return os.path.dirname(self.output_path)
 
     @property
+    def source_codec(self) -> Optional[str]:
+        """Codec guessed at job start for a text file that is not Unicode."""
+        found = (self.extras or {}).get('source_encoding')
+        return found.get('codec') if isinstance(found, Mapping) else None
+
+    @property
     def is_refine_only(self) -> bool:
         return self.operation == OP_REFINE
 

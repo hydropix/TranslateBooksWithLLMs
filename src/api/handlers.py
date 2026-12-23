@@ -270,6 +270,8 @@ class WebJobSinks(JobSinks):
         }
         if job.endpoint:
             payload['llm_api_endpoint'] = job.endpoint
+        if job.source_codec:
+            payload['source_encoding'] = dict(job.extras['source_encoding'])
         if status == 'error':
             payload['error'] = result.error
             if result.verdict and result.verdict.nothing_translated:

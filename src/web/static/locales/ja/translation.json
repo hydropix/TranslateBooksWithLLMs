@@ -85,6 +85,8 @@
   "file_upload_failed": "ファイル '{{name}}' のアップロードに失敗しました: {{error}}",
   "file_duplicate": "ファイル '{{name}}' は既にリストにあります。",
   "file_uploaded_lang_not_in_list": "ファイル '{{name}}' ({{type}}) をアップロードしました。言語を検出しましたがリストにありません: {{lang}}",
+  "source_encoding_guessed": "このファイルは UTF-8 ではありません。最も可能性の高い文字コード {{encoding}} として読み込みます。一部の文字が正しくない場合があります。その場合は UTF-8 で保存し直して、もう一度お試しください。",
+  "source_encoding_unreadable": "読み取れず � に置き換えた文字数: {{total}}。",
 
   "no_file_uploaded_yet": "まだファイルがアップロードされていません。ファイルをアップロードすると言語が自動検出されます。",
   "file_not_in_queue": "ファイルがキューに見つかりません。",

@@ -12,6 +12,8 @@ from urllib.parse import unquote
 from langdetect import DetectorFactory, detect_langs, LangDetectException
 from lxml import etree
 
+from src.utils.text_decoding import decode_text
+
 # langdetect is randomised: without a fixed seed the same text can yield a
 # different language or confidence on every call.
 DetectorFactory.seed = 0
@@ -202,15 +204,7 @@ class LanguageDetector:
             Extracted subtitle text
         """
         try:
-            # Try common encodings
-            for encoding in ['utf-8', 'utf-8-sig', 'latin-1', 'cp1252']:
-                try:
-                    text = file_data.decode(encoding)
-                    break
-                except UnicodeDecodeError:
-                    continue
-            else:
-                return ""
+            text = decode_text(file_data)
 
             # Remove subtitle numbers and timestamps
             # SRT format: number -> timestamp -> text -> blank line
@@ -309,15 +303,7 @@ class LanguageDetector:
                 text = LanguageDetector._extract_text_from_docx(file_data)
             else:
                 # Plain text file
-                # Try common encodings
-                for encoding in ['utf-8', 'utf-8-sig', 'latin-1', 'cp1252']:
-                    try:
-                        text = file_data.decode(encoding)
-                        break
-                    except UnicodeDecodeError:
-                        continue
-                else:
-                    return None, 0.0
+                text = decode_text(file_data)
 
             # Clean and prepare text
             text = LanguageDetector._clean_text_for_detection(text)

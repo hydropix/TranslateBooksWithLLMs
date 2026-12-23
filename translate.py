@@ -28,6 +28,7 @@ from src.persistence.checkpoint_manager import CheckpointManager
 from src.core.job import JobConfig, JobConfigError, JobResult, JobStatus
 from src.core.job.prepare import CUSTOM_INSTRUCTIONS_SNAPSHOT_FLAG, resolve_custom_instructions, snapshot_glossary
 from src.core.job.runner import JobRunner, JobSinks
+from src.utils.text_decoding import SourceEncoding
 
 
 def _resume_command(translation_id: str) -> str:
@@ -73,6 +74,10 @@ class CliJobSinks(JobSinks):
     def job_finished(self, job, result: JobResult, elapsed):
         if job.is_term_fix and result.detail is not None and not getattr(result.detail, 'changed', True):
             self.logger.warning("⚠️ Term fix: no occurrence matched; the output is identical to the input.")
+        if job.source_codec:
+            # Said at the start too, thousands of lines above.
+            self.logger.warning("⚠️ " + SourceEncoding(
+                job.source_codec, job.extras['source_encoding'].get('unreadable', 0)).warning)
         if result.status is JobStatus.COMPLETED:
             label = "Refine-Only Completed Successfully" if job.is_refine_only else "Translation Completed Successfully"
             details = {'output_file': result.output_path}

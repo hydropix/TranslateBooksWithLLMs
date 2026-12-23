@@ -15,6 +15,7 @@ import { QuickTestManager } from '../translation/quick-test.js';
 import { t } from '../i18n/i18n.js';
 import { getFileIcon, createCompactEPUBIcon } from './file-icons.js';
 import { FileActions } from './file-actions.js';
+import { buildSourceEncodingNotice } from './source-encoding.js';
 
 const FILE_QUEUE_STORAGE_KEY = 'tbl_file_queue';
 
@@ -525,6 +526,7 @@ export const FileUpload = {
                 detectedLanguage: f.detectedLanguage,
                 languageConfidence: f.languageConfidence,
                 thumbnail: f.thumbnail,
+                sourceEncoding: f.sourceEncoding,
                 operation: f.operation || 'translate',
                 refineAfter: !!f.refineAfter
             }));
@@ -943,6 +945,7 @@ export const FileUpload = {
                 detectedLanguage: uploadResult.detected_language || null,
                 languageConfidence: uploadResult.language_confidence || null,
                 thumbnail: uploadResult.thumbnail || null,  // EPUB cover thumbnail
+                sourceEncoding: uploadResult.source_encoding || null,
                 operation: operation,
                 refineAfter: false
             };
@@ -1137,6 +1140,9 @@ export const FileUpload = {
                 header.appendChild(removeBtn);
 
                 li.appendChild(header);
+
+                const encodingNotice = buildSourceEncodingNotice(file.sourceEncoding);
+                if (encodingNotice) li.appendChild(encodingNotice);
 
                 // Per-file controls: operation badge, language dropdown(s),
                 // and a "Refine after" toggle for translate items.

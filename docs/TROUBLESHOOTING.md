@@ -276,6 +276,14 @@ The per-chunk source and extracted translation are also kept in `data/jobs.db` (
 
 ---
 
+### "This file is not in UTF-8. It was read as ..."
+
+Applies to TXT, Markdown and SRT files, common with old subtitles.
+
+**Cause**: The file uses an older encoding (Windows, DOS, Shift-JIS, Big5...) and does not say which one. The most likely encoding is guessed from the text. The guess is reliable from about ten lines; on one or two lines it can be wrong.
+
+**Solution**: Open the file in a text editor. If accents or letters look wrong in the translation, reopen the source with the right encoding, save it as UTF-8, then translate it again.
+
 ## SRT Issues
 
 ### "Timing desynchronized"

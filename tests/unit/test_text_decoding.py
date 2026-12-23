@@ -38,18 +38,36 @@ async def test_marked_encodings_give_the_same_output_as_utf8(cls, name, text, en
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cls,name,text", CASES)
-async def test_unmarked_legacy_encoding_is_refused_with_a_clear_message(cls, name, text, tmp_path):
+async def test_legacy_encoding_gives_the_same_output_as_utf8_and_a_warning(cls, name, text, tmp_path):
+    expected = await _output(cls, name, text.encode("utf-8"), tmp_path)
+    assert await _output(cls, name, text.encode("cp1252"), tmp_path) == expected
+    adapter = cls(str(tmp_path / name), str(tmp_path / "out"), {})
+    for _ in range(2):  # a resume prepares the file twice
+        await adapter.prepare_for_translation()
+    assert len(adapter.warnings) == 1
+    assert "Windows-1252" in adapter.warnings[0] and "UTF-8" in adapter.warnings[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cls,name,text", CASES)
+async def test_the_encoding_of_the_first_run_is_kept(cls, name, text, tmp_path):
+    (tmp_path / name).write_bytes(text.encode("cp1252"))
+    adapter = cls(str(tmp_path / name), str(tmp_path / "out"), {'source_encoding': 'cp1251'})
+    await adapter.prepare_for_translation()
+    assert "Windows-1251" in adapter.warnings[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cls,name,text", CASES)
+async def test_binary_data_is_refused_with_a_clear_message(cls, name, text, tmp_path):
     path = tmp_path / name
-    path.write_bytes(text.encode("cp1252"))
+    path.write_bytes(bytes(range(256)) * 4)
     adapter = cls(str(path), str(tmp_path / "out"), {})
     with pytest.raises(RuntimeError, match="Save it again as UTF-8"):
         await adapter.prepare_for_translation()
 
 
-def test_error_names_the_line():
-    with pytest.raises(UnknownTextEncodingError, match="line 3"):
-        decode_text(b"one\ntwo\ncaf\xe9\n")
-
-
 def test_previews_can_still_read_a_damaged_file():
-    assert decode_text(b"caf\xe9", errors="replace") == "caf\ufffd"
+    with pytest.raises(UnknownTextEncodingError):
+        decode_text(b"caf\xe9\x00\x01")
+    assert decode_text(b"caf\xe9\x00\x01", errors="replace") == "caf\ufffd\x00\x01"

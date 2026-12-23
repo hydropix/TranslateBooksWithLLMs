@@ -85,6 +85,8 @@
   "file_upload_failed": "Error al subir el archivo «{{name}}»: {{error}}",
   "file_duplicate": "El archivo «{{name}}» ya está en la lista.",
   "file_uploaded_lang_not_in_list": "Archivo «{{name}}» ({{type}}) subido. Idioma detectado pero no en la lista: {{lang}}",
+  "source_encoding_guessed": "Este archivo no está en UTF-8: se lee como {{encoding}}, la codificación más probable. Algunos acentos o letras pueden ser incorrectos. En ese caso, guarda el archivo de nuevo en UTF-8 y vuelve a intentarlo.",
+  "source_encoding_unreadable": "Caracteres ilegibles sustituidos por �: {{total}}.",
 
   "no_file_uploaded_yet": "Aún no se ha subido ningún archivo. Sube un archivo para detectar su idioma automáticamente.",
   "file_not_in_queue": "Archivo no encontrado en la cola.",

@@ -79,7 +79,11 @@ async def refine_txt_file(
         return False
 
     try:
-        translated_text = read_text_file(input_filepath)
+        warnings = []
+        translated_text = read_text_file(input_filepath, encoding=job.source_codec, warnings=warnings)
+        if log_callback:
+            for warning in warnings:
+                log_callback("input_warning", f"⚠️ {warning}")
     except Exception as e:
         err_msg = f"ERROR: Reading input file '{input_filepath}': {e}"
         if log_callback:

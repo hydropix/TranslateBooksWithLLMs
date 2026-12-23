@@ -35,10 +35,12 @@ class SrtAdapter(FormatAdapter):
             self.processor = SRTProcessor()
 
             # Read and parse SRT
-            content = read_text_file(self.input_file_path)
+            warnings: List[str] = []
+            content = read_text_file(self.input_file_path, warnings=warnings,
+                                     encoding=self.config.get('source_encoding'))
 
             self.subtitles = self.processor.parse_srt(content)
-            self.warnings = list(self.processor.parse_warnings)
+            self.warnings = warnings + list(self.processor.parse_warnings)
 
             if not self.subtitles:
                 return False

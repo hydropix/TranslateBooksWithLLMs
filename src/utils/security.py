@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Set, Optional, Iterable, Union
 from dataclasses import dataclass
 
-from src.utils.text_decoding import UnknownTextEncodingError, read_text_file
+from src.utils.text_decoding import read_text_file
 
 logger = logging.getLogger(__name__)
 
@@ -460,10 +460,10 @@ class SecureFileHandler:
         warnings = []
         
         try:
-            # The text itself is never executed: only its shape is checked
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                sample_content = f.read(8192)  # Read first 8KB
-            
+            # The text itself is never executed: only its shape is checked. What no
+            # translation could read is refused here; an old encoding is guessed.
+            sample_content = read_text_file(file_path, warnings=warnings)[:8192]
+
             # Check for excessive special characters (potential obfuscation)
             if len(sample_content) > 0:
                 special_char_ratio = sum(1 for c in sample_content if not c.isalnum() and not c.isspace()) / len(sample_content)
@@ -475,12 +475,6 @@ class SecureFileHandler:
                     is_valid=False,
                     error_message="Empty file not allowed"
                 )
-            
-            # Check encoding validity
-            try:
-                read_text_file(file_path)
-            except UnknownTextEncodingError:
-                warnings.append("File encoding may not be UTF-8")
             
             return FileValidationResult(is_valid=True, warnings=warnings)
             
@@ -556,7 +550,7 @@ class SecureFileHandler:
         
         try:
             # Read file content
-            content = read_text_file(file_path, errors='ignore')
+            content = read_text_file(file_path, warnings=warnings)
             
             # Check if file is empty
             if not content.strip():
@@ -574,12 +568,6 @@ class SecureFileHandler:
                     is_valid=False,
                     error_message="Invalid SRT format: no valid subtitle patterns found"
                 )
-            
-            # Check encoding validity
-            try:
-                read_text_file(file_path)
-            except UnknownTextEncodingError:
-                warnings.append("SRT file encoding may not be UTF-8")
             
             # Count subtitles
             subtitle_count = len(re.findall(r'^\d+\s*$', content, re.MULTILINE))

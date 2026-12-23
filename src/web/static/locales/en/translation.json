@@ -85,6 +85,8 @@
   "file_upload_failed": "Failed to upload file '{{name}}': {{error}}",
   "file_duplicate": "File '{{name}}' is already in the list.",
   "file_uploaded_lang_not_in_list": "File '{{name}}' ({{type}}) uploaded. Language detected but not in list: {{lang}}",
+  "source_encoding_guessed": "This file is not in UTF-8: it is read as {{encoding}}, the most likely encoding. Some accents or letters may be wrong. If so, save the file again as UTF-8 and retry.",
+  "source_encoding_unreadable": "Unreadable characters replaced by �: {{total}}.",
 
   "no_file_uploaded_yet": "No file uploaded yet. Upload a file to auto-detect its language.",
   "file_not_in_queue": "File not found in queue.",

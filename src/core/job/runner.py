@@ -41,6 +41,7 @@ from .config import OP_REFINE, OP_TERM_FIX, OP_TRANSLATE, JobConfig
 from .context import JobContext
 from .prepare import apply_auto_prep, snapshot_custom_instructions, snapshot_glossary
 from .result import JobResult, JobStatus
+from src.utils.text_decoding import UnknownTextEncodingError, find_source_encoding
 
 _logger = logging.getLogger(__name__)
 
@@ -53,6 +54,22 @@ PRE_REFINE_SUFFIX = ".pre-refine"
 
 # Consecutive auto-resume cycles without progress before the user is warned.
 _AUTO_RESUME_STUCK_WARNING = 3
+
+
+def _with_source_encoding(job: JobConfig) -> JobConfig:
+    """Store the encoding guessed for an old text file: a resume keeps it, and
+    the user is told. A file that cannot be read is reported by the engine."""
+    if job.file_type not in ('txt', 'md', 'srt') or not job.input_path:
+        return job
+    extras = {k: v for k, v in (job.extras or {}).items() if k != 'source_encoding'}
+    try:
+        with open(job.input_path, 'rb') as f:
+            found = find_source_encoding(f.read())
+    except (OSError, UnknownTextEncodingError):
+        found = None
+    if found is not None:
+        extras['source_encoding'] = found.as_dict()
+    return job.with_changes(extras=extras)
 
 
 def degraded_chunk_count(stats) -> int:
@@ -288,7 +305,7 @@ class JobRunner:
     async def _prepare(self) -> None:
         """Snapshot everything that must not change for the rest of the book,
         create the checkpoint, resolve the output name."""
-        job = self.job
+        self.job = job = _with_source_encoding(self.job)
         options = job.engine_prompt_options()
         snapshot_glossary(options, self.glossary_store)
         tmp_job = job.with_changes(prompt_options=options)

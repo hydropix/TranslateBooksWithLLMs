@@ -2826,6 +2826,22 @@ input[type="range"].tts-slider {
     color: #d97706;
 }
 
+/* A text file whose encoding was guessed (file list, completion card). */
+.source-encoding-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+.source-encoding-notice .material-symbols-outlined {
+    font-size: 1.1rem;
+    color: #f59e0b;
+}
+
 /* Quality-warning block displayed inside the completion card when the run
    produced fallbacks, placeholder errors, or failed chunks. Uses the same
    blue informational palette as the live .recommendation-panel so the

@@ -122,7 +122,8 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
         return False
 
     try:
-        srt_content = read_text_file(input_filepath)
+        warnings = []
+        srt_content = read_text_file(input_filepath, encoding=job.source_codec, warnings=warnings)
     except Exception as e:
         if log_callback:
             log_callback("srt_read_error",
@@ -141,7 +142,7 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
             log_callback("srt_no_subtitles", "No subtitles found in file")
         return False
     if log_callback:
-        for warning in srt_processor.parse_warnings:
+        for warning in warnings + srt_processor.parse_warnings:
             log_callback("input_warning", f"⚠️ {warning}")
 
     # Cues already refined by a previous, rate-limited pass (resume only).

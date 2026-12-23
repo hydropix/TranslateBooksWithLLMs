@@ -156,6 +156,47 @@ def test_operator_references_keep_working(server, monkeypatch):
     assert config.OPENAI_API_KEY == FAKE_KEY
 
 
+@pytest.mark.parametrize('extra, reference, secret', [
+    ("NOTIFY_WEBHOOK_HEADERS='{\"Authorization\": \"Bearer FAKE-webhook-token\"}'\n",
+     'NOTIFY_WEBHOOK_HEADERS', FAKE_TOKEN),
+    ('', 'ANTHROPIC_API_KEY', 'FAKE-anthropic'),
+    ('', 'SOME_SERVICE_SECRET', 'FAKE-service'),
+    ('', 'QUEUE_LOCATION', 'FAKE-queue-pw'),
+    ('OPENAI_API_KEY=FAKE-short\n', 'OPENAI_API_KEY', 'FAKE-short'),
+    ('GEMINI_MODEL=${SOME_SERVICE_SECRET}\n', 'GEMINI_MODEL', 'FAKE-service'),
+    ('GEMINI_MODEL=${SOME_SERVICE_SECRET}\nPOE_MODEL=${GEMINI_MODEL}\nGEMINI_MODEL=m\n',
+     'POE_MODEL', 'FAKE-service'),
+])
+def test_no_secret_is_served_through_an_old_reference(
+        server, monkeypatch, caplog, extra, reference, secret):
+    client, env_file = server
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'FAKE-anthropic')
+    monkeypatch.setenv('SOME_SERVICE_SECRET', 'FAKE-service')
+    monkeypatch.setenv('QUEUE_LOCATION', 'amqp://user:FAKE-queue-pw@queue/')
+    _write(env_file, f"{extra}DEFAULT_MODEL=${{{reference}}}\n")
+
+    assert secret not in _everything_readable(client)
+    assert config.DEFAULT_MODEL == 'qwen3:14b'
+    assert secret not in caplog.text
+
+
+def test_replaced_key_is_not_served_through_an_old_reference(server):
+    client, env_file = server
+    _write(env_file, f"DEFAULT_MODEL=${{OPENAI_API_KEY}}\nOPENAI_API_KEY={FAKE_KEY}\n")
+    client.post('/api/settings', json={'OPENAI_API_KEY': 'FAKE-new-openai-key-987654'})
+    assert FAKE_KEY not in _everything_readable(client)
+
+
+def test_process_value_is_kept_when_env_file_holds_an_old_reference(server, monkeypatch):
+    """At startup the process environment wins over .env, so its value is clean."""
+    _client, env_file = server
+    env_file.write_text("DEFAULT_MODEL=${OPENAI_API_KEY}\n", encoding='utf-8')
+    monkeypatch.setenv('DEFAULT_MODEL', 'from-docker')
+    monkeypatch.setattr(config, '_PROCESS_ENV_NAMES', frozenset({'DEFAULT_MODEL'}))
+    config._apply_reloadable_env_settings()
+    assert config.DEFAULT_MODEL == 'from-docker'
+
+
 def test_short_placeholder_key_does_not_reset_settings(server):
     _client, env_file = server
     _write(env_file, "OPENAI_API_KEY=lm-studio\nDEFAULT_MODEL=lm-studio-community/model\n")

@@ -2,7 +2,7 @@
 Serialisation of single settings into ``.env``.
 
 The web UI writes request-supplied text into a file that python-dotenv later
-parses. The two helpers here keep a value a plain value on the way back:
+parses. The helpers here keep a value a plain value on the way back:
 
 * :func:`has_env_reference` spots ``${NAME}``, which python-dotenv replaces
   with the content of another variable when the file is loaded. An operator may
@@ -10,10 +10,15 @@ parses. The two helpers here keep a value a plain value on the way back:
 * :func:`format_env_value` picks a spelling that is proven, with the real
   parser, to read back as exactly the same text and to leave the following
   lines alone. An unbalanced quote would otherwise absorb them.
+* :func:`names_referenced_by_settings` tells which variables a loaded ``.env``
+  copies into each setting, for the values already present in the file.
 """
 import io
+import re
+from typing import Dict, Set
 
 from dotenv import dotenv_values
+from dotenv.main import DotEnv
 
 
 class UnsafeEnvValueError(ValueError):
@@ -23,6 +28,41 @@ class UnsafeEnvValueError(ValueError):
 def has_env_reference(value: str) -> bool:
     """True when python-dotenv could expand ``value`` from the environment."""
     return '${' in (value or '')
+
+
+_REFERENCE = re.compile(r'\$\{([^}:]*)')
+
+# Names that usually hold a credential, in any position: MY_API_KEY, authToken.
+_SECRET_NAME = re.compile(
+    r'KEY|TOKEN|SECRET|PASS|PWD|AUTH|CRED|COOKIE|HEADER|PAYLOAD|WEBHOOK|PRIVATE|BEARER|JWT|DSN'
+    r'|SESSION|SIGNATURE|DATABASE|CONNECTION|(?:^|_)(?:PW|PAT|DB|MONGO|REDIS|POSTGRES|MYSQL)(?:_|$)',
+    re.IGNORECASE)
+_URL_WITH_CREDENTIALS = re.compile(r'://[^/\s]*@')
+
+
+def names_referenced_by_settings(env_file) -> Dict[str, Set[str]]:
+    """Map each variable of ``env_file`` to the ones it copies, directly or not."""
+    direct: Dict[str, Set[str]] = {}
+    # Every line counts, not only the last one of a name: a line in between
+    # expands to the value the name had at that point.
+    for name, value in DotEnv(env_file, interpolate=False, encoding='utf-8').parse():
+        direct.setdefault(name, set()).update(_REFERENCE.findall(value or ''))
+    resolved = {}
+    for name in direct:
+        seen: Set[str] = set()
+        pending = list(direct[name])
+        while pending:
+            reference = pending.pop()
+            if reference not in seen:
+                seen.add(reference)
+                pending.extend(direct.get(reference, ()))
+        resolved[name] = seen
+    return resolved
+
+
+def is_secret_variable(name: str, value: str) -> bool:
+    """True when the variable's name or content says it holds a credential."""
+    return bool(_SECRET_NAME.search(name) or _URL_WITH_CREDENTIALS.search(value or ''))
 
 
 # Lines written after the candidate. They hold both quote characters, so a

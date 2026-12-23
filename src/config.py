@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 from dotenv import load_dotenv
 
+from src.utils.env_values import is_secret_variable, names_referenced_by_settings
+
 # Setup debug logger for configuration
 _config_logger = logging.getLogger('config')
 
@@ -49,6 +51,9 @@ if ENV_FILE_MISSING and _is_frozen and _debug_mode:
 # shell) set them before the file is read: see operator_endpoints().
 _PROCESS_ENDPOINTS = tuple(
     os.environ.get(name, '') for name in ('OLLAMA_API_ENDPOINT', 'OPENAI_API_ENDPOINT'))
+
+# Every variable the process environment set itself: these win over .env at startup.
+_PROCESS_ENV_NAMES = frozenset(os.environ)
 
 # Load .env file if it exists
 _dotenv_result = load_dotenv(_env_file)
@@ -144,6 +149,42 @@ def _drop_settings_holding_api_keys(g):
             g[attr] = default or (None if attr == 'REASONING_EFFORT' else '')
 
 
+# Sent to a server the operator chose, so it may carry that server's own token,
+# but never a provider key.
+_WEBHOOK_CONTENT_ATTRS = {'NOTIFY_WEBHOOK_URL', 'NOTIFY_WEBHOOK_HEADERS', 'NOTIFY_WEBHOOK_PAYLOAD'}
+
+
+def _drop_settings_copying_secrets(g, env_file_wins):
+    """Reset a reloadable setting that .env fills from a secret variable.
+
+    Unlike _drop_settings_holding_api_keys this looks at which variables the
+    line refers to, so it also covers short keys, replaced keys and secrets
+    other than the provider keys. References to ordinary variables still work.
+    """
+    try:
+        references = names_referenced_by_settings(_env_file)
+    except (OSError, UnicodeDecodeError):
+        return
+    provider_keys = {env_var for attr, env_var, _ in _RELOADABLE_ENV_SETTINGS
+                     if attr.endswith('_API_KEY')} | {'ANTHROPIC_API_KEY'}
+    for attr, env_var, default in _RELOADABLE_ENV_SETTINGS:
+        if attr.endswith('_API_KEY') or not isinstance(g[attr], str):
+            continue
+        if not env_file_wins and env_var in _PROCESS_ENV_NAMES:
+            continue  # the value in use does not come from .env
+        copied = references.get(env_var, set())
+        if attr in _WEBHOOK_CONTENT_ATTRS:
+            secrets = copied & provider_keys
+        else:
+            secrets = {name for name in copied if is_secret_variable(name, os.getenv(name, ''))}
+        if secrets:
+            _config_logger.warning(
+                "Ignoring %s: in .env it refers to %s, which looks like a secret. "
+                "Check this line in .env.", env_var, ', '.join(sorted(secrets)))
+            os.environ.pop(env_var, None)
+            g[attr] = default or (None if attr == 'REASONING_EFFORT' else '')
+
+
 def operator_endpoints():
     """LLM endpoints chosen by the operator, never by a web request.
 
@@ -155,7 +196,7 @@ def operator_endpoints():
     ) if url)
 
 
-def _apply_reloadable_env_settings():
+def _apply_reloadable_env_settings(env_file_wins=False):
     g = globals()
     for attr, env_var, default in _RELOADABLE_ENV_SETTINGS:
         raw = os.getenv(env_var, default)
@@ -171,6 +212,7 @@ def _apply_reloadable_env_settings():
         else:
             g[attr] = raw
     _drop_settings_holding_api_keys(g)
+    _drop_settings_copying_secrets(g, env_file_wins)
     # Legacy alias: API_ENDPOINT falls back to OLLAMA_API_ENDPOINT
     g['API_ENDPOINT'] = os.getenv('API_ENDPOINT', g['OLLAMA_API_ENDPOINT'])
 
@@ -571,7 +613,7 @@ def reload_config():
     affected — read via `import src.config as cfg; cfg.X` for live values.
     """
     load_dotenv(_env_file, override=True)
-    _apply_reloadable_env_settings()
+    _apply_reloadable_env_settings(env_file_wins=True)
     if _debug_mode or os.getenv('DEBUG_MODE', 'false').lower() == 'true':
         _config_logger.debug("📋 Configuration reloaded from .env")
 

@@ -14,6 +14,7 @@ mimetypes.add_type('text/javascript', '.mjs')
 mimetypes.add_type('text/css', '.css')
 mimetypes.add_type('application/json', '.json')
 mimetypes.add_type('image/svg+xml', '.svg')
+mimetypes.add_type('font/woff2', '.woff2')
 
 import os
 import sys

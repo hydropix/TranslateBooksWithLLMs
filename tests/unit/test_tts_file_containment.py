@@ -130,6 +130,30 @@ def test_translation_job_applies_the_same_voice_rule(sandbox):
     assert build(tts_voice='fr-FR-DeniseNeural').tts['voice'] == 'fr-FR-DeniseNeural'
 
 
+def test_resumed_job_applies_the_same_voice_rule(sandbox, monkeypatch):
+    """A job stored before the rule existed resumes with the configured voice."""
+    _client, root, out, _started, _done = sandbox
+    monkeypatch.setattr('src.tts.tts_config.TTS_VOICE_PROMPT_PATH', '')
+    monkeypatch.setattr('src.tts.tts_config.TTS_VOICE', '')
+
+    def resume(origin='web', **tts):
+        stored = JobConfig.from_web_request(
+            _job_request(), output_dir=str(out), uploads_dir=out / 'uploads').to_persisted()
+        stored['tts_config'].update(tts)
+        stored['origin'] = origin
+        return JobConfig.from_checkpoint(stored, output_dir=str(out)).tts
+
+    outside = str(root / 'secret.wav')
+    assert resume(voice_prompt_path=outside)['voice_prompt_path'] == ''
+    assert resume(voice_prompt_path=UNC)['voice_prompt_path'] == ''
+    assert resume(voice=outside)['voice'] == ''
+    # What a normal job stores is kept, and the command line may use any file.
+    uploaded = str(out / 'voice_prompts' / 'me.wav')
+    assert resume(voice_prompt_path=uploaded, rate='+5%')['voice_prompt_path'] == uploaded
+    assert resume(voice='fr-FR-DeniseNeural')['voice'] == 'fr-FR-DeniseNeural'
+    assert resume(origin='cli', voice_prompt_path=outside)['voice_prompt_path'] == outside
+
+
 @pytest.mark.parametrize('name', ['../../secret.txt', '..', '', None, UNC, 'uploads/up.txt'])
 def test_file_service_never_leaves_its_folder(sandbox, name):
     """The check sits in the service, so a new route cannot forget it."""

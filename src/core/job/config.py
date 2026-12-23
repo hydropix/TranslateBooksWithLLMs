@@ -20,6 +20,7 @@ output name, refine-pass input, snapshotted prompt options) with
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import re
 from dataclasses import dataclass, field, replace
@@ -35,6 +36,8 @@ from src.core.llm.credentials import (
 )
 from src.core.llm.policy import RetryPolicy
 from src.core.llm.provider_config import ProviderConfig
+
+logger = logging.getLogger(__name__)
 
 OP_TRANSLATE = 'translate'
 OP_REFINE = 'refine'
@@ -132,6 +135,26 @@ def display_input_filename(requested: object, safe_path) -> Optional[str]:
     if safe_path is not None:
         return _UPLOAD_PREFIX_RE.sub('', safe_path.name, count=1)
     return None
+
+
+def _checked_stored_voice(job: "JobConfig", output_dir: str) -> Optional[Mapping[str, Any]]:
+    """The stored TTS options, under the voice rule applied to new requests.
+
+    A job stored by an older version was not checked when it was created. The
+    configured voice replaces a refused one, so the job can still finish. The
+    command line may use any file: its jobs keep their voice.
+    """
+    if not job.tts or job.origin == 'cli':
+        return job.tts
+    from src.api.services.path_validator import PathValidator
+    from src.tts.tts_config import TTS_VOICE, TTS_VOICE_PROMPT_PATH
+
+    error = PathValidator.validate_tts_voice(
+        job.tts.get('voice'), job.tts.get('voice_prompt_path'), output_dir)
+    if error is None:
+        return job.tts
+    logger.warning("Resuming with the configured voice instead of the stored one: %s", error)
+    return {**job.tts, 'voice': TTS_VOICE, 'voice_prompt_path': TTS_VOICE_PROMPT_PATH}
 
 
 def parse_term_fix_request(raw, check_mode: bool = True):
@@ -546,6 +569,7 @@ class JobConfig:
             })
 
         return job.with_changes(
+            tts=_checked_stored_voice(job, output_dir),
             provider=provider.with_changes(api_key=api_key or None),
             context_window=context_window,
             retry_token_aligned=bool(retry_token_aligned),

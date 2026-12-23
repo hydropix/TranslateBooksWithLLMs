@@ -379,6 +379,9 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
 
         if not state_manager.checkpoint_manager.claim_job(translation_id):
             return _already_running()
+        # 'paused' tells the page that no worker holds the job: leave it before
+        # the worker thread gets to set 'running'.
+        state_manager.set_translation_field(translation_id, 'status', 'queued')
         start_translation_job(translation_id, job, is_resume=True)
         outcome['started'] = True
 

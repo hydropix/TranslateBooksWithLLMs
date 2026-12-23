@@ -21,7 +21,7 @@ export const LifecycleManager = {
      * Handlers invoked when a visibility/interval consistency check finds the
      * server and the UI disagree. Injected from index.js so this module does not
      * import the tracker (translation-tracker.js already imports this module).
-     * @type {{onTerminalStatus: (data: object) => void, onJobMissing: () => void} | null}
+     * @type {{onTerminalStatus: (data: object) => void, onJobMissing: () => void, onJobPaused: (translationId: string) => void} | null}
      */
     _desyncHandlers: null,
 
@@ -73,7 +73,7 @@ export const LifecycleManager = {
     },
 
     /**
-     * @param {{onTerminalStatus: (data: object) => void, onJobMissing: () => void}} handlers
+     * @param {{onTerminalStatus: (data: object) => void, onJobMissing: () => void, onJobPaused: (translationId: string) => void}} handlers
      */
     setDesyncHandlers(handlers) {
         this._desyncHandlers = handlers;
@@ -255,6 +255,8 @@ export const LifecycleManager = {
                 MessageLogger.addLog(t('common:state_desync_syncing', { status: serverStatus }));
 
                 this._desyncHandlers?.onTerminalStatus(buildTerminalPayload(tidToCheck, data));
+            } else if (serverStatus === 'paused') {
+                this._desyncHandlers?.onJobPaused(tidToCheck);
             }
         } catch (error) {
             if (error.status === 404) {

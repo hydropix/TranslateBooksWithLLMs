@@ -152,3 +152,11 @@ def test_key_typed_for_the_resume_only_reaches_the_worker(resume_app, monkeypatc
     for exposed in (resp.get_data(as_text=True), status.get_data(as_text=True), caplog.text,
                     repr(job.to_persisted()), repr(state.get_translation('trans_1'))):
         assert key not in exposed
+
+
+def test_a_resumed_job_no_longer_reads_as_paused(resume_app):
+    # The page frees itself when its job is 'paused' (no worker after a server
+    # restart); the worker thread sets 'running' only a moment later.
+    client, _state, _cm, _started, _jobs = resume_app
+    assert client.post('/api/resume/trans_1').status_code == 200
+    assert client.get('/api/translation/trans_1').get_json()['status'] == 'queued'

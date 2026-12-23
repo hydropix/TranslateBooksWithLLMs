@@ -30,6 +30,9 @@ const QUEUE_JOB_STORAGE_KEY = `tbl_queue_job_v${STORAGE_VERSION}`;
 const TERMINAL_STATUSES = new Set(['completed', 'partial', 'error', 'interrupted', 'rate_limited']);
 // Statuses of a job that is still being worked on server-side.
 const ACTIVE_STATUSES = new Set(['running', 'queued']);
+// Status of a job a restarted server restored from its checkpoint: nothing
+// works on it until someone resumes it.
+const PAUSED_STATUS = 'paused';
 const MAX_OWNED_JOB_IDS = 50;
 
 // Debounce timer for discovering a job started on another device (issue #271).
@@ -258,6 +261,8 @@ export const TranslationTracker = {
 
                         MessageLogger.addLog(t('translation:session_sync_log', { status: serverState.status }));
                         this.resetUIToIdle();
+                    } else if (serverState.status === PAUSED_STATUS) {
+                        this.releasePausedJob(currentJob.translationId);
                     } else if (ACTIVE_STATUSES.has(serverState.status)) {
                         // Calculate progress from stats if available
                         if (serverState.stats) {
@@ -545,7 +550,8 @@ export const TranslationTracker = {
      * - Gone from the active list: read its final status and, if terminal,
      *   replay it through handleTranslationUpdate (completion card, queue
      *   advance, ...).
-     * - Unknown to the server (404): reset the UI to idle.
+     * - Paused by a server restart, or unknown to the server (404): reset the
+     *   UI to idle.
      *
      * Never throws.
      */
@@ -593,6 +599,8 @@ export const TranslationTracker = {
             const status = data.status;
             if (TERMINAL_STATUSES.has(status)) {
                 this.handleTranslationUpdate(buildTerminalPayload(translationId, data));
+            } else if (status === PAUSED_STATUS) {
+                this.releasePausedJob(translationId);
             } else if (ACTIVE_STATUSES.has(status) && data.stats) {
                 // Listed as inactive a moment ago but running now (or the
                 // list call failed): still refresh the counters we have.
@@ -601,6 +609,25 @@ export const TranslationTracker = {
         } catch (error) {
             console.warn('Failed to resync current job:', error);
         }
+    },
+
+    /**
+     * The server restarted during this job and only kept its checkpoint. Free
+     * the page: the job is in the resumable list and the waiting files need a
+     * click on Start. The queue still belongs to this job, so it goes on if
+     * the job is resumed first.
+     * @param {string} translationId
+     */
+    releasePausedJob(translationId) {
+        const currentJob = StateManager.getState('translation.currentJob');
+        if (currentJob?.translationId !== translationId) return;
+
+        const name = currentJob.fileRef?.name || '';
+        MessageLogger.resetProgressTracking();
+        this.updateFileStatusInList(name, 'Interrupted');
+        this.resetUIToIdle();
+        MessageLogger.showMessage(t('translation:translation_interrupted_msg', { name }), 'info');
+        MessageLogger.addLog(t('translation:session_sync_log', { status: PAUSED_STATUS }));
     },
 
     /**

@@ -28,6 +28,8 @@ class FakeElement {
     remove() {}
     setAttribute(name, value) { this[name] = value; }
     getAttribute(name) { return this[name] ?? null; }
+    hasAttribute(name) { return this[name] !== undefined; }
+    removeAttribute(name) { delete this[name]; }
     addEventListener() {}
     querySelector() { return null; }
     querySelectorAll() { return []; }

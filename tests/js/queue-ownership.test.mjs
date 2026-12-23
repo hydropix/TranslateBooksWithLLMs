@@ -117,3 +117,68 @@ test('a queue the user stopped waits for Start', async () => {
     await finish('own-1', 'completed');
     assert.deepEqual(started, ['a.txt']);
 });
+
+// After a restart the server lists no active job and answers 'paused' for the
+// one it restored from its checkpoint.
+const { LifecycleManager } = await module('utils/lifecycle-manager.js');
+LifecycleManager.setDesyncHandlers({
+    onTerminalStatus() { assert.fail('not a terminal status'); },
+    onJobMissing() { assert.fail('the job exists'); },
+    onJobPaused: id => TranslationTracker.releasePausedJob(id),
+});
+const NOTICES = {
+    'the socket reconnection': () => TranslationTracker.resyncCurrentJob(),
+    'the periodic check': () => LifecycleManager.checkStateConsistency(),
+    'a page reload': () => TranslationTracker.reconcileStateWithServer(),
+};
+
+function assertFree() {
+    assert.equal(StateManager.getState('translation.currentJob'), null);
+    assert.equal(StateManager.getState('translation.isBatchActive'), false);
+}
+
+for (const [name, notice] of Object.entries(NOTICES)) {
+    test(`a server restart frees the page and its queue (${name})`, async () => {
+        await launchTwoFiles();
+        ApiClient.getTranslationStatus = async () => ({ status: 'paused', stats: {} });
+
+        await notice();
+        assertFree();
+        assert.deepEqual(started, ['a.txt'], 'nothing starts without a click');
+
+        await BatchController.startBatchTranslation();
+        await settle();
+        assert.deepEqual(started, ['a.txt', 'b.txt'], 'Start works again');
+    });
+
+    test(`a server restart frees a tab that follows the job of another (${name})`, async () => {
+        active = [running('foreign')];
+        await reload([queued('mine.txt')]);
+        active = [];
+        ApiClient.getTranslationStatus = async () => ({ status: 'paused', stats: {} });
+
+        await notice();
+        assertFree();
+        assert.deepEqual(started, []);
+        assert.equal(StateManager.getState('files.toProcess')[0].status, 'Queued');
+    });
+}
+
+test('the queue goes on when its job is resumed after a server restart', async () => {
+    await launchTwoFiles();
+    ApiClient.getTranslationStatus = async () => ({ status: 'paused', stats: {} });
+    await TranslationTracker.resyncCurrentJob();
+    active = [running('own-1')];
+    await TranslationTracker.restoreActiveTranslation();
+    await finish('own-1', 'completed');
+    assert.deepEqual(started, ['a.txt', 'b.txt']);
+});
+
+test('a job that waits or runs is left alone', async () => {
+    await launchTwoFiles();
+    for (const status of ['queued', 'running']) {
+        ApiClient.getTranslationStatus = async () => ({ status, stats: {} });
+        for (const notice of Object.values(NOTICES)) await notice();
+        assert.equal(StateManager.getState('translation.currentJob').translationId, 'own-1');
+    }
+});

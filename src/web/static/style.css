@@ -5274,6 +5274,36 @@ html.dark .sample-badge-fallback {
    - Start spans the full width: it is the tier-1 action of the screen.
    ======================================== */
 @media (max-width: 768px) {
+    /* Queue rows: name and remove button first, the other buttons below. */
+    .file-item-header {
+        flex-wrap: wrap;
+    }
+
+    .file-item-header .file-info {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .file-item-header .file-remove-btn {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .file-item-header .file-side-actions {
+        order: 1;
+        flex: 1 0 100%;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .file-item-controls label {
+        max-width: 100%;
+    }
+
+    .file-item-controls select {
+        min-width: 0;
+    }
+
     body {
         padding-left: 0.75rem;
         padding-right: 0.75rem;

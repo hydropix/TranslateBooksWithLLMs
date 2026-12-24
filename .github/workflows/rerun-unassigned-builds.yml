@@ -1,0 +1,38 @@
+name: Rerun Builds Without Runner
+
+# When GitHub has no free runner for a release build, it cancels the job. This
+# reruns those jobs. Real build failures are left as they are.
+
+on:
+  workflow_run:
+    workflows:
+      - Build macOS Executable
+      - Build Windows Executable
+    types: [completed]
+
+permissions:
+  actions: write  # rerun jobs
+  checks: read    # read why a job was cancelled
+  contents: read
+
+jobs:
+  rerun:
+    # The script follows the later attempts itself, so only the first one starts it.
+    # A push event means a tag here: the build workflows have no other push trigger.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Rerun the jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/rerun_unassigned_jobs.py "$RUN_ID"

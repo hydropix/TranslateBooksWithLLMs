@@ -147,32 +147,10 @@ jobs:
         echo "- TranslateBook-Windows.zip (executable + README)" >> $env:GITHUB_STEP_SUMMARY
         echo "- TranslateBook.exe (standalone)" >> $env:GITHUB_STEP_SUMMARY
 
-    - name: Create Release (on tag)
+    # Adds the file to the release without touching its title or notes.
+    - name: Publish to the release (on tag)
       if: startsWith(github.ref, 'refs/tags/v')
-      uses: softprops/action-gh-release@v1
-      with:
-        files: TranslateBook-Windows.zip
-        body: |
-          ## Windows Executable Release
-
-          ### Installation
-          1. Download and extract TranslateBook-Windows.zip
-          2. Install [Ollama](https://ollama.ai) (required for local LLM)
-          3. Run TranslateBook.exe
-          4. Open http://localhost:5000 in your browser
-
-          ### What's Included
-          - Single-file Windows executable (no Python installation required)
-          - Auto-generated configuration on first run
-          - Support for .txt, .epub, .srt translation
-
-          ### System Requirements
-          - Windows 10/11 (64-bit)
-          - Ollama installed for local LLM support
-          - Or API keys for cloud providers (OpenAI, Gemini, OpenRouter)
-
-          **Size:** ${{ steps.exe_info.outputs.size_mb }} MB
-        draft: false
-        prerelease: false
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: python scripts/publish_release_asset.py "${{ github.ref_name }}" TranslateBook-Windows.zip

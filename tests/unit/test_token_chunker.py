@@ -16,6 +16,18 @@ from src.core.chunking.token_chunker import TokenChunker
 class TestTokenChunker:
     """Tests for TokenChunker class."""
 
+    @pytest.mark.parametrize("length, merged", [(30, True), (31, False)])
+    def test_prefix_merge_counts_paragraph_separator(self, monkeypatch, length, merged):
+        monkeypatch.setattr("src.core.chunking.token_chunker.get_encoder", lambda: None)
+        chunker = TokenChunker(max_tokens=10)
+        text = "ABC\n\n" + "X" * length + "\n" + "Y" * 16
+
+        chunks = chunker.chunk_text(text)
+
+        assert all(chunker.count_tokens(c["main_content"]) <= 10 for c in chunks)
+        assert chunks[0]["main_content"] == ("ABC\n\n" + "X" * length if merged else "ABC")
+        assert "".join(c["join_with"] + c["main_content"] for c in chunks) == text
+
     def test_init_default_values(self):
         """Test default initialization values."""
         chunker = TokenChunker()

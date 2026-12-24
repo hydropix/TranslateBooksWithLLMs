@@ -180,6 +180,11 @@ class OpenAIChatProvider(LLMProvider):
                 if k not in rejected
             }
         payload.update(request.state["optional"])
+        for key in ["reasoning_effort", "temperature"]:
+            if key not in payload:
+                continue
+            self._log("llm_payload", f"{key.split('_')[0].title()}: {payload.get(key, None).title()}", level=logging.INFO)
+            break
         return payload
 
     async def _send(self, request: LLMRequest) -> LLMResponse:

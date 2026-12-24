@@ -1,0 +1,4 @@
+# Third-party files that must stay byte-identical (no line-ending conversion).
+*.woff2 binary
+src/web/static/js/vendor/i18next.min.js -text
+src/web/static/js/vendor/i18nextHttpBackend.min.js -text

@@ -61,3 +61,38 @@ def is_context_overflow_error(
     return any(keyword in text for keyword in CONTEXT_OVERFLOW_KEYWORDS) or any(
         keyword.lower() in text for keyword in extra_keywords
     )
+
+
+# Error codes that mean "no credit left", whatever the HTTP status: OpenAI
+# answers 429 for an unpaid account, which no wait can clear.
+_CREDIT_ERROR_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+
+# Gemini rejects a bad key with a 400 INVALID_ARGUMENT.
+_BAD_KEY_PHRASES = ("api key not valid", "api_key_invalid", "api key expired")
+
+# A 403 is also how a gateway refuses one text (moderation, web firewall), so
+# it only counts as an account problem when the answer says so.
+_FORBIDDEN_ACCOUNT_PHRASES = (
+    "api key", "api_key", "permission", "key limit", "credit", "balance", "billing",
+    "does not have access", "not supported in your", "unsupported_country",
+)
+_FORBIDDEN_CONTENT_PHRASES = ("moderation", "flagged", "content policy", "content_policy", "safety")
+
+
+def access_refusal(message: Optional[str], status_code: Optional[int],
+                   error_code: Optional[str] = None) -> str:
+    """Why the provider refuses this account, or ``""`` when it does not.
+
+    Only failures that every other request with the same key would meet too.
+    """
+    text = f"{message or ''} {error_code or ''}".lower()
+    if status_code == 402 or any(code in text for code in _CREDIT_ERROR_CODES):
+        return "insufficient credits"
+    if status_code == 401:
+        return "invalid API key"
+    if status_code == 400 and any(phrase in text for phrase in _BAD_KEY_PHRASES):
+        return "invalid API key"
+    if (status_code == 403 and any(p in text for p in _FORBIDDEN_ACCOUNT_PHRASES)
+            and not any(p in text for p in _FORBIDDEN_CONTENT_PHRASES)):
+        return "access denied for this key or model"
+    return ""

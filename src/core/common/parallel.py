@@ -16,11 +16,11 @@ identical to the legacy loops.
 """
 import asyncio
 
+from contextlib import asynccontextmanager
+
 try:  # Python >= 3.10
     from contextlib import aclosing
 except ImportError:  # pragma: no cover - Python 3.8/3.9 fallback
-    from contextlib import asynccontextmanager
-
     @asynccontextmanager
     async def aclosing(thing):
         """Backport of `contextlib.aclosing` (added in Python 3.10)."""
@@ -28,6 +28,22 @@ except ImportError:  # pragma: no cover - Python 3.8/3.9 fallback
             yield thing
         finally:
             await thing.aclose()
+
+
+@asynccontextmanager
+async def save_on_cancel(save):
+    """Call ``save()`` when the block is cancelled, then let the stop through.
+
+    Ctrl+C in the terminal cancels the task, so the code after the chunk loop
+    never runs: without this, the chunks finished since the last periodic
+    checkpoint would be translated again on resume. Enter it before the
+    :func:`aclosing` of the loop, so the requests in flight are closed first.
+    """
+    try:
+        yield
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        save()
+        raise
 
 
 async def iter_ordered_concurrent(items, workers, worker, should_interrupt=None):

@@ -30,6 +30,7 @@ import asyncio
 import logging
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import traceback
@@ -40,6 +41,7 @@ from .config import OP_REFINE, OP_TERM_FIX, OP_TRANSLATE, JobConfig
 from .context import JobContext
 from .prepare import apply_auto_prep, snapshot_custom_instructions, snapshot_glossary
 from .result import JobResult, JobStatus
+from src.utils.text_decoding import UnknownTextEncodingError, find_source_encoding
 
 _logger = logging.getLogger(__name__)
 
@@ -52,6 +54,22 @@ PRE_REFINE_SUFFIX = ".pre-refine"
 
 # Consecutive auto-resume cycles without progress before the user is warned.
 _AUTO_RESUME_STUCK_WARNING = 3
+
+
+def _with_source_encoding(job: JobConfig) -> JobConfig:
+    """Store the encoding guessed for an old text file: a resume keeps it, and
+    the user is told. A file that cannot be read is reported by the engine."""
+    if job.file_type not in ('txt', 'md', 'srt') or not job.input_path:
+        return job
+    extras = {k: v for k, v in (job.extras or {}).items() if k != 'source_encoding'}
+    try:
+        with open(job.input_path, 'rb') as f:
+            found = find_source_encoding(f.read())
+    except (OSError, UnknownTextEncodingError):
+        found = None
+    if found is not None:
+        extras['source_encoding'] = found.as_dict()
+    return job.with_changes(extras=extras)
 
 
 def degraded_chunk_count(stats) -> int:
@@ -138,6 +156,10 @@ class JobSinks:
     def job_rate_limited(self, job: JobConfig, message: str) -> None:
         """Terminal for this run: paused on a rate limit, resumable."""
 
+    def job_access_refused(self, job: JobConfig, message: str) -> None:
+        """Terminal for this run: paused on a refused key or no credit, resumable."""
+        self.job_rate_limited(job, message)
+
     def job_option_rejected(self, job: JobConfig, message: str) -> None:
         """Terminal for this run: a strict job's option could not be applied."""
 
@@ -211,7 +233,9 @@ class JobRunner:
 
     async def run(self) -> JobResult:
         from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
-        from src.core.llm.exceptions import RateLimitError, ReasoningEffortRejectedError
+        from src.core.llm.exceptions import (
+            ProviderAccessError, RateLimitError, ReasoningEffortRejectedError,
+        )
         from src.core.llm.policy import (
             begin_job_retry_policy, end_job_retry_policy, strict_reasoning_effort,
         )
@@ -224,6 +248,8 @@ class JobRunner:
         strict_token = strict_reasoning_effort.set(self.strict)
         heartbeat = asyncio.ensure_future(self._heartbeat())
         try:
+            if self.is_resume and not self._claim():
+                return self._refuse_second_worker()
             if not self.is_resume:
                 await self._prepare()
             await self._start()
@@ -233,12 +259,19 @@ class JobRunner:
                     return await self._finalize(result)
                 except ReasoningEffortRejectedError:
                     raise
+                except ProviderAccessError as e:
+                    return self._pause_on_refused_access(e)
                 except RateLimitError as e:
                     if await self._should_auto_resume(e):
                         continue
                     return self._pause_on_rate_limit(e)
         except ReasoningEffortRejectedError as e:
             return self._stop_on_rejected_effort(e)
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            # Ctrl+C in the terminal: a pause, not an error.
+            if not self._terminal:
+                self._mark('mark_interrupted')
+            raise
         except Exception as e:
             return await self._fail(e)
         finally:
@@ -254,12 +287,25 @@ class JobRunner:
                 # resumable list until the next restart).
                 self._mark('mark_error')
 
+    def _claim(self) -> bool:
+        """Reserve a stored job, across processes: the web server and
+        ``translate.py --resume`` must never run the same one together."""
+        claim = getattr(self.checkpoint_manager, 'claim_job', None)
+        return claim is None or claim(self.translation_id)
+
+    def _refuse_second_worker(self) -> JobResult:
+        # The row belongs to the process that runs the job: leave it untouched.
+        self._terminal = True
+        message = f"Job {self.translation_id} is already running in another window or in the web interface."
+        self.sinks.job_failed(self.job, message)
+        return JobResult.failed(message, output_path=self.job.output_path)
+
     # -- phases ------------------------------------------------------------
 
     async def _prepare(self) -> None:
         """Snapshot everything that must not change for the rest of the book,
         create the checkpoint, resolve the output name."""
-        job = self.job
+        self.job = job = _with_source_encoding(self.job)
         options = job.engine_prompt_options()
         snapshot_glossary(options, self.glossary_store)
         tmp_job = job.with_changes(prompt_options=options)
@@ -274,7 +320,7 @@ class JobRunner:
             job = job.with_changes(extras={**dict(job.extras),
                                            'preserved_input_path': persisted['preserved_input_path']})
 
-        output_path = self._resolve_output_path(job)
+        output_path = self._reserve_output_path(job)
         if os.path.basename(output_path) != job.output_filename:
             self.sinks.log("output_filename_modified",
                            f"ℹ️ Output filename modified to avoid overwriting: "
@@ -290,7 +336,15 @@ class JobRunner:
         legacy instruction snapshot, glossary report, start log."""
         job = self.job
         if self.is_resume:
-            self.job = job = job.with_changes(output_path=self._resolve_output_path(job))
+            output_path = self._reserve_output_path(job)
+            renamed = os.path.basename(output_path) != job.output_filename
+            if renamed:
+                self.sinks.log("output_filename_modified",
+                               f"ℹ️ Another job wrote {job.output_filename}: this one continues in "
+                               f"{os.path.basename(output_path)}")
+            self.job = job = job.with_changes(output_path=output_path)
+            if renamed:
+                self.checkpoint_manager.update_job_config(self.translation_id, job.to_persisted())
             # No-op for jobs created with a snapshot; older jobs read the file.
             options = job.engine_prompt_options()
             snapshot_custom_instructions(options, self.custom_instructions_dir, self.sinks.log)
@@ -604,10 +658,19 @@ class JobRunner:
         retry_msg = f" Retry suggested after ~{error.retry_after}s." if error.retry_after else ""
         message = (f"⏸️ Rate limited by {provider_name}.{retry_msg} Translation auto-paused, "
                    f"you can resume when ready.")
-        self.sinks.log("rate_limit_auto_pause", message)
+        return self._pause("rate_limit_auto_pause", message, self.sinks.job_rate_limited)
+
+    def _pause_on_refused_access(self, error) -> JobResult:
+        """Never auto-resumed: the user has to fix the key or the credit first."""
+        message = (f"⏸️ {error} Translation paused, the finished work is saved. Fix the API key "
+                   f"or the credit, or pick another provider, then resume.")
+        return self._pause("provider_access_refused", message, self.sinks.job_access_refused)
+
+    def _pause(self, event: str, message: str, report: Callable[[JobConfig, str], None]) -> JobResult:
+        self.sinks.log(event, message)
         self._mark('mark_interrupted')
         self.sinks.emit_stats({'elapsed_time': time.time() - self._started_at})
-        self.sinks.job_rate_limited(self.job, message)
+        report(self.job, message)
         return JobResult(status=JobStatus.RATE_LIMITED, output_path=self.job.output_path,
                          error=message, stats=self.sinks.current_stats())
 
@@ -678,17 +741,29 @@ class JobRunner:
     def _auto_prep_progress(self, active: bool) -> None:
         self.sinks.emit_stats({'auto_prep_active': bool(active)})
 
-    def _resolve_output_path(self, job: JobConfig) -> str:
+    def _reserve_output_path(self, job: JobConfig) -> str:
         """Fresh jobs never overwrite (a " (1)" suffix); a resume rewrites
-        the file the previous pass produced. Web names are confined to the
-        output directory."""
+        the file the previous pass produced. Neither takes a file held by
+        another job. Web names are confined to the output directory."""
         from src.utils.file_utils import get_unique_output_path
         if job.origin == 'web':
             from src.api.services.path_validator import PathValidator
             path = str(PathValidator.resolve_output_file(job.output_dir, job.output_filename))
         else:
             path = job.output_path
-        return path if self.is_resume else get_unique_output_path(path)
+
+        def choose(held: Callable[[str], bool]) -> str:
+            if self.is_resume and not held(path):
+                return path
+            return get_unique_output_path(path, taken=lambda p: held(p) or os.path.exists(p))
+
+        reserve = getattr(self.checkpoint_manager, 'reserve_output_path', None)
+        if reserve is not None:
+            try:
+                return reserve(self.translation_id, choose)
+            except sqlite3.Error as e:  # checkpoint bookkeeping never fails a job
+                _logger.warning("Could not reserve the output name of %s: %s", self.translation_id, e)
+        return choose(lambda _path: False)
 
     def _load_checkpoint(self) -> Optional[Dict[str, Any]]:
         try:

@@ -17,11 +17,13 @@ markers (src/core/common/emphasis_markers.py). The post-processing below lets
 those markers through; whether they are well formed is decided per paragraph
 at rebuild time, not here.
 """
+import asyncio
 import math
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from src.common.cjk_punctuation import PARAGRAPH_BREAK_PATTERN, reattach_closing_punctuation
+from src.core.chunking.reassembly import join_pieces
 from src.core.chunking.token_chunker import TokenChunker
 from src.core.translator import generate_translation_request, previous_context_tail
 from src.core.common.emphasis_markers import is_bare_marker, remove_markers, strip_markers
@@ -34,7 +36,7 @@ from src.core.epub.xhtml_translation_state import (
     CHUNK_UNTRANSLATED,
     unfinished_chunk_indices,
 )
-from src.core.common.parallel import aclosing, iter_ordered_concurrent
+from src.core.common.parallel import aclosing, iter_ordered_concurrent, save_on_cancel
 from src.core.llm.exceptions import RateLimitError
 from src.core.progress import ProgressReporter
 from src.prompts.prompts import PLAIN_TEXT_EXPECTED_PARAGRAPHS_OPTION
@@ -51,8 +53,6 @@ _MARKUP_TAG_REGEX = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*?)?/?>")
 # followed by a non-space keeps "#1 bestseller", "#MeToo" and a lone "#" out
 # of it, and keeps the paragraph count of the segment unchanged.
 _MARKDOWN_HEADING_MARKER_REGEX = re.compile(r"(\A|\n{2,})[ \t]*#{1,6}[ \t]+(?=\S)")
-# Closing emphasis markers at the start of a sentence piece (keep_emphasis).
-_LEADING_CLOSERS_REGEX = re.compile(r"\A((?:</(?:i|em)>)+)\s*", re.IGNORECASE)
 
 
 def strip_hallucinated_markup(translated: str, source: str, keep_emphasis: bool = False) -> str:
@@ -425,30 +425,9 @@ async def _repair_segment_by_bisection(
     return PARAGRAPH_SEPARATOR.join(repaired), failed, calls
 
 
-def _reattach_leading_closers(sentences: List[str]) -> List[str]:
-    """Move closing emphasis markers that open a sentence onto the one before.
-
-    The sentence splitter cuts right after the terminator, so
-    "<i>Hello.</i> Next" becomes "<i>Hello." + "</i> Next"; rejoined with a
-    space that puts the space inside the span. The closer belongs to the
-    sentence it closes.
-    """
-    out: List[str] = []
-    for sentence in sentences:
-        match = _LEADING_CLOSERS_REGEX.match(sentence)
-        if match and out:
-            out[-1] += match.group(1)
-            sentence = sentence[match.end():]
-            if not sentence:
-                continue
-        out.append(sentence)
-    return out
-
-
 def build_plain_segments(
     paragraphs: List[str],
     max_tokens_per_chunk: int,
-    keep_emphasis: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Group source paragraphs into translation segments that track their indices.
@@ -462,10 +441,9 @@ def build_plain_segments(
     Empty/whitespace-only paragraphs are skipped here and restored by index at
     reassembly time.
 
-    keep_emphasis: the paragraphs carry emphasis markers; an oversized one is
-    split so that a closing marker stays with the sentence it closes. A span
-    can still straddle two pieces; the joined paragraph is validated at
-    rebuild time.
+    An oversized paragraph is cut after the closing emphasis marker of a
+    sentence, never before it. A span can still straddle two pieces; the joined
+    paragraph is validated at rebuild time.
     """
     chunker = TokenChunker(max_tokens=max_tokens_per_chunk)
     sep_tokens = chunker.count_tokens(PARAGRAPH_SEPARATOR)
@@ -504,16 +482,7 @@ def build_plain_segments(
 
         if tokens > chunker.max_tokens:
             flush()
-            sentences = chunker.split_paragraph_into_sentences(text)
-            if keep_emphasis:
-                sentences = _reattach_leading_closers(sentences)
-            if len(sentences) > 1:
-                # _chunk_units returns {"text", "join_before"} records; this
-                # pipeline tracks paragraph identity itself and only needs the text.
-                pieces = [p["text"] for p in chunker._chunk_units(sentences, separator=" ")]
-            else:
-                pieces = [text]
-            for piece in pieces:
+            for piece in chunker.split_oversized_paragraph(text):
                 segments.append({'indices': [idx], 'text': piece, 'partial': True})
             continue
 
@@ -554,7 +523,7 @@ def _reassemble(
                 out[idx] = parts[k]
 
     for idx, pieces in partial_pieces.items():
-        out[idx] = " ".join(p for p in pieces if p)
+        out[idx] = join_pieces(p for p in pieces if p)
 
     return [
         slot if slot is not None else source_paragraphs[i]
@@ -659,7 +628,7 @@ async def translate_paragraphs_plain(
     prefix: List[str] = list(resume_translated or [])
     segments = (
         list(resume_segments) if resume_segments is not None
-        else build_plain_segments(source, max_tokens_per_chunk, keep_emphasis=keep_emphasis)
+        else build_plain_segments(source, max_tokens_per_chunk)
     )
     if prefix and (resume_segments is None or len(prefix) > len(segments)):
         # More translated segments than segments to translate means the source
@@ -670,7 +639,7 @@ async def translate_paragraphs_plain(
                 "⚠️ Plain-text checkpoint does not match the source, restarting this file"
             )
         prefix = []
-        segments = build_plain_segments(source, max_tokens_per_chunk, keep_emphasis=keep_emphasis)
+        segments = build_plain_segments(source, max_tokens_per_chunk)
 
     # Per-segment statuses: what decides which segments this pass sends. The
     # restored prefix is translated unless the checkpoint says a segment fell
@@ -890,7 +859,9 @@ async def translate_paragraphs_plain(
     # Continuous concurrency with in-order delivery (see iter_ordered_concurrent).
     # aclosing() is required: the rate-limit branch breaks out of the loop, and
     # only closing the generator cancels the requests still in flight.
-    async with aclosing(iter_ordered_concurrent(
+    async with save_on_cancel(
+        lambda: _run_checkpoint_hook(_contiguous_len())
+    ), aclosing(iter_ordered_concurrent(
         pending, workers, _translate_chunk, check_interruption_callback
     )) as stream:
         async for i, result in stream:
@@ -1111,6 +1082,10 @@ async def translate_paragraphs_plain(
                     stats.successful_first_try = max(0, stats.successful_first_try - 1)
                     rate_limit_error = exc
                     break
+                except (asyncio.CancelledError, KeyboardInterrupt):
+                    # Stopped during the repair: segment i is not finished.
+                    translated_parts[i], statuses[i] = slot_before, status_before
+                    raise
 
             stats.record_processed()
             stats.report_progress(progress)

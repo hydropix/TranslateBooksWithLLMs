@@ -9,6 +9,7 @@ Uses:
 import base64
 import binascii
 import copy
+import hashlib
 import io
 import logging
 import os
@@ -19,9 +20,10 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, RGBColor
+from docx.shared import Emu, Inches, RGBColor
+from docx.table import _Cell
 from docx.text.run import Run
-from typing import Tuple, Dict, Any, Optional, Set
+from typing import Any, Callable, Dict, Optional, Set, Tuple
 from lxml import etree
 
 
@@ -56,13 +58,7 @@ _EQ_MARKER_REGEX = re.compile(
 # the original OMML back in.
 _EQ_TAG_REGEX = re.compile(r'<eq id="(\d+)"\s*/>')
 
-# Tags that start a new paragraph when found inside a <blockquote>.
-_BLOCKQUOTE_BLOCK_TAGS = frozenset(
-    {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote'}
-)
-# Blockquote children that are rebuilt by the generic dispatch instead of
-# being folded into a quoted paragraph.
-_BLOCKQUOTE_DELEGATED_TAGS = frozenset({'ul', 'ol', 'table'})
+_HEADING_TAGS = frozenset({'h1', 'h2', 'h3', 'h4', 'h5', 'h6'})
 
 _OMML_XPATH = etree.XPath(
     './/m:oMathPara | .//m:oMath[not(ancestor::m:oMathPara)]',
@@ -80,6 +76,32 @@ _HEADER_FOOTER_ATTRS = (
 # Colour of Word's built-in "Hyperlink" character style, applied by hand
 # because python-docx's default template does not define that style.
 _HYPERLINK_COLOR = RGBColor(0x05, 0x63, 0xC1)
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()
+
+
+class _StyledContainer:
+    """A list item or a quote: a container that formats the paragraphs it adds."""
+
+    def __init__(self, target, format_paragraph: Callable[[Any, int], None],
+                 list_level: int = 0, is_quote: bool = False):
+        self.target = target.target if isinstance(target, _StyledContainer) else target
+        self.list_level = list_level
+        self.is_quote = is_quote
+        self._format = format_paragraph
+        self._count = 0
+
+    @property
+    def part(self):
+        return self.target.part
+
+    def add_paragraph(self):
+        paragraph = DocxHtmlConverter._new_paragraph(self.target)
+        self._format(paragraph, self._count)
+        self._count += 1
+        return paragraph
 
 
 class DocxHtmlConverter:
@@ -124,11 +146,8 @@ class DocxHtmlConverter:
             doc = Document(docx_path)
             metadata = self._extract_metadata(doc)
             metadata['equations'] = equations
-            # Preserve original inline image dimensions in document order;
-            # mammoth strips them from the HTML, so we restore at rebuild time.
-            metadata['image_dimensions'] = [
-                (shape.width, shape.height) for shape in doc.inline_shapes
-            ]
+            # mammoth strips the image sizes from the HTML: restored at rebuild.
+            metadata['image_sizes'] = self._image_sizes(doc)
 
             return html_content, metadata
         finally:
@@ -179,17 +198,16 @@ class DocxHtmlConverter:
         # Apply page metadata (page size, margins, etc.)
         self._apply_page_metadata(doc, metadata)
 
-        # Queue of (width, height) pairs in document order, consumed by
-        # _add_image_run as it embeds each <img>. mammoth drops sizing info
-        # from the HTML, so we replay it from the original DOCX.
-        self._image_dims_queue = list(metadata.get('image_dimensions', []))
+        # Sizes left to use for each picture, consumed by _add_image_run.
+        self._image_sizes_left = {
+            digest: list(sizes) for digest, sizes in (metadata.get('image_sizes') or {}).items()
+        }
 
         # Convert HTML → DOCX paragraphs
         if html_tree is not None:
             body = html_tree.find('.//body')
             if body is not None:
-                for element in body:
-                    self._convert_html_element_to_docx(doc, element, metadata)
+                self._convert_blocks(doc, body)
 
         if source_docx_path:
             self._copy_headers_footers(source_docx_path, doc)
@@ -366,18 +384,31 @@ class DocxHtmlConverter:
             if p_elem is None:
                 continue
 
-            r_idx = list(p_elem).index(r_elem)
+            # The run may hold more than this text (line breaks, other texts):
+            # it is cut around the equations, each part keeping its format.
+            def run_with(children):
+                run = etree.Element(f'{{{_W_NS}}}r')
+                properties = r_elem.find(f'{{{_W_NS}}}rPr')
+                if properties is not None:
+                    run.append(copy.deepcopy(properties))
+                run.extend(children)
+                return run
 
-            new_elements = []
+            def text_run(content):
+                node = etree.Element(f'{{{_W_NS}}}t')
+                node.text = content
+                node.set(f'{{{_XML_NS}}}space', 'preserve')
+                return run_with([node])
+
+            children = [c for c in r_elem if c.tag != f'{{{_W_NS}}}rPr']
+            position = children.index(t_elem)
+
+            new_elements = [run_with(children[:position])] if position else []
             cursor = 0
             for m in matches:
                 before = text[cursor:m.start()]
                 if before:
-                    rb = etree.Element(f'{{{_W_NS}}}r')
-                    tb = etree.SubElement(rb, f'{{{_W_NS}}}t')
-                    tb.text = before
-                    tb.set(f'{{{_XML_NS}}}space', 'preserve')
-                    new_elements.append(rb)
+                    new_elements.append(text_run(before))
 
                 eq_idx = int(m.group(1))
                 omml_xml = equations.get(eq_idx)
@@ -390,17 +421,34 @@ class DocxHtmlConverter:
 
             after = text[cursor:]
             if after:
-                ra = etree.Element(f'{{{_W_NS}}}r')
-                ta = etree.SubElement(ra, f'{{{_W_NS}}}t')
-                ta.text = after
-                ta.set(f'{{{_XML_NS}}}space', 'preserve')
-                new_elements.append(ra)
+                new_elements.append(text_run(after))
+            if children[position + 1:]:
+                new_elements.append(run_with(children[position + 1:]))
 
+            r_idx = list(p_elem).index(r_elem)
             p_elem.remove(r_elem)
             for offset, elem in enumerate(new_elements):
                 p_elem.insert(r_idx + offset, elem)
 
         doc.save(docx_path)
+
+    def _image_sizes(self, doc: Document) -> Dict[str, list]:
+        """
+        Display sizes of the body's pictures: ``{digest: [(width, height), ...]}``.
+
+        Keyed by content rather than by rank, so a picture that mammoth skips
+        or the translation loses cannot give its size to the next one.
+        """
+        sizes: Dict[str, list] = {}
+        for blip in doc.element.body.iter(qn('a:blip')):
+            holder = next(blip.iterancestors(qn('wp:inline'), qn('wp:anchor')), None)
+            extent = holder.find(qn('wp:extent')) if holder is not None else None
+            part = doc.part.related_parts.get(blip.get(qn('r:embed')))
+            if extent is None or part is None:
+                continue
+            size = (Emu(int(extent.get('cx'))), Emu(int(extent.get('cy'))))
+            sizes.setdefault(_digest(part.blob), []).append(size)
+        return sizes
 
     def _extract_metadata(self, doc: Document) -> Dict[str, Any]:
         """
@@ -474,103 +522,90 @@ class DocxHtmlConverter:
         if margins.get('right') is not None:
             section.right_margin = Inches(margins['right'])
 
-    def _convert_html_element_to_docx(
-        self,
-        doc: Document,
-        element: etree._Element,
-        metadata: Dict[str, Any]
-    ):
+    def _convert_blocks(self, container, element: etree._Element) -> None:
         """
-        Convert an HTML element to appropriate DOCX element.
+        Write the content of ``element`` (body, table cell, list item, quote)
+        into ``container``, one DOCX block per HTML block.
 
-        Args:
-            doc: python-docx Document instance
-            element: lxml HTML element
-            metadata: Document metadata for styling
+        Text and inline markup found between two blocks get a paragraph of
+        their own instead of being dropped or glued to a neighbour.
         """
-        tag = element.tag
+        loose = None  # the paragraph receiving inline content between blocks
 
-        if tag == 'p':
-            self._convert_paragraph(doc, element, metadata)
-        elif tag in ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']:
-            self._convert_heading(doc, element, tag, metadata)
-        elif tag in ['ul', 'ol']:
-            self._convert_list(doc, element, metadata)
-        elif tag == 'table':
-            self._convert_table(doc, element, metadata)
-        elif tag == 'br':
-            doc.add_paragraph()  # Empty paragraph for line break
-        elif tag == 'img':
-            self._add_image_run(doc.add_paragraph(), element)
-        elif tag == 'blockquote':
-            self._convert_blockquote(doc, element, metadata)
-        # Skip other tags (div, span handled within paragraphs)
+        def add_text(text):
+            nonlocal loose
+            if not text or (loose is None and not text.strip()):
+                return
+            if loose is None:
+                loose = self._new_paragraph(container)
+            loose.add_run(text)
 
-    def _convert_paragraph(
-        self,
-        doc: Document,
-        element: etree._Element,
-        metadata: Dict[str, Any]
-    ):
-        """Convert HTML <p> to DOCX paragraph."""
-        p = doc.add_paragraph()
-        self._add_runs_from_element(p, element, metadata)
-
-    def _convert_heading(
-        self,
-        doc: Document,
-        element: etree._Element,
-        tag: str,
-        metadata: Dict[str, Any]
-    ):
-        """Convert HTML heading to DOCX heading."""
-        level = int(tag[1])  # h1 → 1, h2 → 2, etc.
-        text = self._get_text_content(element)
-        doc.add_heading(text, level=level)
-
-    def _convert_blockquote(
-        self,
-        doc: Document,
-        element: etree._Element,
-        metadata: Dict[str, Any]
-    ) -> None:
-        """
-        Convert HTML <blockquote> to one or more quoted DOCX paragraphs.
-
-        Each block-level child (<p>, <h1>-<h6>) becomes its own paragraph so
-        multi-paragraph quotes are not collapsed; a nested <blockquote>
-        recurses. Lists and tables inside the quote are handed back to the
-        generic dispatch so they are not silently dropped.
-        """
-        style_name = self._quote_style_name(doc)
-        block_children = [
-            child for child in element
-            if child.tag in _BLOCKQUOTE_BLOCK_TAGS
-        ]
-
-        if block_children:
-            for child in block_children:
-                if child.tag == 'blockquote':
-                    self._convert_blockquote(doc, child, metadata)
-                    continue
-                paragraph = doc.add_paragraph()
-                self._add_runs_from_element(paragraph, child, metadata)
-                self._apply_quote_format(paragraph, style_name)
-        elif self._get_block_text(element, exclude=_BLOCKQUOTE_DELEGATED_TAGS).strip():
-            # Bare quote text with no <p> wrapper. The delegated children are
-            # emitted by the loop below, so they are skipped here rather than
-            # flattened into this paragraph a second time.
-            paragraph = doc.add_paragraph()
-            self._add_runs_from_element(
-                paragraph, element, metadata, skip_tags=_BLOCKQUOTE_DELEGATED_TAGS
-            )
-            self._apply_quote_format(paragraph, style_name)
-
+        add_text(element.text)
         for child in element:
-            if child.tag in _BLOCKQUOTE_DELEGATED_TAGS:
-                self._convert_html_element_to_docx(doc, child, metadata)
+            tag = child.tag
+            if not isinstance(tag, str):
+                pass  # comment
+            elif tag in _HEADING_TAGS or tag in self._BLOCK_WRITERS:
+                loose = None
+                if tag in _HEADING_TAGS:
+                    self._convert_heading(container, child)
+                else:
+                    getattr(self, self._BLOCK_WRITERS[tag])(container, child)
+            elif tag == 'br' and loose is None:
+                container.add_paragraph()  # Empty paragraph for line break
+            else:
+                if loose is None:
+                    loose = self._new_paragraph(container)
+                self._emit_child(loose, child, frozenset())
+            add_text(child.tail)
 
-    def _quote_style_name(self, doc: Document) -> Optional[str]:
+    # HTML block -> method writing it.
+    _BLOCK_WRITERS = {
+        'p': '_convert_paragraph',
+        'div': '_convert_blocks',
+        'blockquote': '_convert_blockquote',
+        'ul': '_convert_list',
+        'ol': '_convert_list',
+        'table': '_convert_table',
+    }
+
+    @staticmethod
+    def _new_paragraph(container):
+        """
+        A new paragraph in ``container``.
+
+        A table cell is born with an empty paragraph, which is used first.
+        """
+        if isinstance(container, _Cell):
+            paragraphs = container.paragraphs
+            if len(paragraphs) == 1 and not paragraphs[0].runs:
+                return paragraphs[0]
+        return container.add_paragraph()
+
+    def _convert_paragraph(self, container, element: etree._Element) -> None:
+        """Convert HTML <p> to DOCX paragraph."""
+        self._emit_inline_content(self._new_paragraph(container), element, frozenset())
+
+    def _convert_heading(self, container, element: etree._Element) -> None:
+        """Convert HTML heading to DOCX heading (h1 → Heading 1, ...)."""
+        paragraph = self._new_paragraph(container)
+        if not (isinstance(container, _StyledContainer) and container.is_quote):
+            paragraph.style = f'Heading {element.tag[1]}'
+        self._emit_inline_content(paragraph, element, frozenset())
+
+    def _convert_blockquote(self, container, element: etree._Element) -> None:
+        """Convert HTML <blockquote>: every paragraph in it is marked as quoted."""
+        style_name = self._quote_style_name(container)
+        self._convert_blocks(
+            _StyledContainer(
+                container,
+                lambda paragraph, _index: self._apply_quote_format(paragraph, style_name),
+                is_quote=True,
+            ),
+            element,
+        )
+
+    def _quote_style_name(self, container) -> Optional[str]:
         """
         Return the quote style available in the document, or None.
 
@@ -579,7 +614,7 @@ class DocxHtmlConverter:
         """
         for name in ('Quote', 'Intense Quote'):
             try:
-                doc.styles[name]
+                container.part.document.styles[name]
             except KeyError:
                 continue
             return name
@@ -592,75 +627,42 @@ class DocxHtmlConverter:
         else:
             paragraph.paragraph_format.left_indent = Inches(0.5)
 
-    def _convert_list(
-        self,
-        doc: Document,
-        element: etree._Element,
-        metadata: Dict[str, Any],
-        level: int = 1
-    ):
+    def _convert_list(self, container, element: etree._Element) -> None:
         """
         Convert an HTML list to DOCX list paragraphs.
 
-        Only direct <li> children are consumed, in document order; nested
-        <ul>/<ol> recurse with an incremented level. Using `.//li` here would
-        emit every descendant item twice, once for the outer list and once
-        for the nested one.
+        Only direct <li> children are consumed, in document order; a nested
+        <ul>/<ol> is met inside its item and gets the next level. The first
+        paragraph of an item carries the bullet or number, the others continue
+        the item without one.
         """
-        is_ordered = element.tag == 'ol'
+        level = 1
+        if isinstance(container, _StyledContainer):
+            level = container.list_level + 1
+            container = container.target
+        base = 'List Number' if element.tag == 'ol' else 'List Bullet'
+
+        def style_item(paragraph, index):
+            name = base if index == 0 else 'List Continue'
+            try:
+                paragraph.style = f'{name} {min(level, 3)}' if level >= 2 else name
+            except KeyError:
+                paragraph.style = name
 
         for li in [child for child in element if child.tag == 'li']:
-            text = self._get_block_text(li, exclude={'ul', 'ol'})
-            if text.strip():
-                self._add_list_paragraph(doc, text, is_ordered, level)
+            self._convert_blocks(_StyledContainer(container, style_item, list_level=level), li)
 
-            for child in li:
-                if child.tag in ('ul', 'ol'):
-                    self._convert_list(doc, child, metadata, level + 1)
-
-    def _list_style(self, is_ordered: bool, level: int) -> str:
-        """Return the list style name for a nesting level (1-based)."""
-        base = 'List Number' if is_ordered else 'List Bullet'
-        if level >= 2:
-            return f'{base} {min(level, 3)}'
-        return base
-
-    def _add_list_paragraph(
-        self,
-        doc: Document,
-        text: str,
-        is_ordered: bool,
-        level: int
-    ):
-        """
-        Add a list paragraph, falling back to the base style if needed.
-
-        The style is applied after the paragraph is created: add_paragraph()
-        appends the paragraph before applying the style, so catching the
-        KeyError around the whole call would leave an unstyled duplicate
-        behind.
-        """
-        paragraph = doc.add_paragraph(text)
-        try:
-            paragraph.style = self._list_style(is_ordered, level)
-        except KeyError:
-            paragraph.style = self._list_style(is_ordered, 1)
-        return paragraph
-
-    def _convert_table(
-        self,
-        doc: Document,
-        element: etree._Element,
-        metadata: Dict[str, Any]
-    ):
+    def _convert_table(self, container, element: etree._Element) -> None:
         """
         Convert HTML <table> to a DOCX table.
 
         Rows and cells are collected from direct children only, so the rows
         of a table nested inside a cell never leak into the parent table.
-        A nested table's text is flattened into its parent cell, appearing
-        exactly once; real nested DOCX tables are out of scope.
+        A nested table is flattened into its parent cell, one paragraph per
+        paragraph; real nested DOCX tables are out of scope.
         """
+        if isinstance(container, _StyledContainer):
+            container = container.target
         rows = self._collect_table_rows(element)
         if not rows:
             return
@@ -672,13 +674,19 @@ class DocxHtmlConverter:
             for tr in rows
         ]
 
+        if isinstance(container, _Cell):
+            for cells in row_cells:
+                for cell in cells:
+                    self._convert_blocks(container, cell)
+            return
+
         # The widest row (spans included) defines the column count; a narrow
         # header row must not truncate the rows below it.
         placements, cols = self._place_table_cells(row_cells)
         if cols == 0:
             return
 
-        table = doc.add_table(rows=len(rows), cols=cols)
+        table = container.add_table(rows=len(rows), cols=cols)
         table.style = 'Table Grid'
 
         for row_idx, col_idx, row_span, col_span, cell in placements:
@@ -690,7 +698,7 @@ class DocxHtmlConverter:
                     )
                 except Exception:  # noqa: BLE001 - malformed overlapping spans
                     target = table.cell(row_idx, col_idx)
-            target.text = self._get_text_content(cell)
+            self._convert_blocks(target, cell)
 
     @staticmethod
     def _span(value: Optional[str]) -> int:
@@ -746,59 +754,11 @@ class DocxHtmlConverter:
                 )
         return rows
 
-    def _add_runs_from_element(
-        self,
-        paragraph,
-        element: etree._Element,
-        metadata: Dict[str, Any],
-        skip_tags: Set[str] = frozenset()
-    ):
-        """
-        Add runs to paragraph from HTML element, preserving inline formatting.
-
-        Handles <strong>, <em>, <b>, <i>, etc.
-
-        Children whose tag is in ``skip_tags`` contribute no run, but their
-        tail text is kept. Callers use this when the skipped subtree is
-        emitted separately, so its text is not written twice.
-        """
-        # Handle direct text
-        if element.text:
-            paragraph.add_run(element.text)
-
-        # Handle child elements
-        for child in element:
-            if child.tag in skip_tags:
-                # Emitted separately by the caller; only the tail belongs here.
-                if child.tail:
-                    paragraph.add_run(child.tail)
-                continue
-
-            if child.tag in _INLINE_FORMAT_TAGS:
-                # Nested inline formatting (<strong><em>…</em></strong>) is
-                # accumulated so a bold + italic run keeps both properties.
-                self._add_formatted_runs(paragraph, child, frozenset())
-            elif child.tag == 'a':
-                self._add_hyperlink(paragraph, child, frozenset())
-            elif child.tag == 'img':
-                self._add_image_run(paragraph, child)
-            else:
-                # For other tags, just extract text
-                text = self._get_text_content(child)
-                paragraph.add_run(text)
-
-            # Handle tail text (text after closing tag)
-            if child.tail:
-                paragraph.add_run(child.tail)
-
-    def _add_formatted_runs(self, paragraph, element: etree._Element, inherited: frozenset):
-        """Emit the runs of an inline-formatting subtree, accumulating
-        bold/italic/underline down nested <strong>/<em>/<u> elements."""
-        formats = inherited | {_INLINE_FORMAT_TAGS[element.tag]}
-        self._emit_inline_content(paragraph, element, formats)
-
     def _emit_inline_content(self, paragraph, element: etree._Element, formats: frozenset):
-        """Emit ``element``'s text and inline children with ``formats`` on."""
+        """Emit ``element``'s text and inline children with ``formats`` on.
+
+        The one writer of running text, whatever block it stands in.
+        """
         def emit(text):
             if not text:
                 return
@@ -808,15 +768,23 @@ class DocxHtmlConverter:
 
         emit(element.text)
         for child in element:
-            if child.tag in _INLINE_FORMAT_TAGS:
-                self._add_formatted_runs(paragraph, child, formats)
-            elif child.tag == 'a':
-                self._add_hyperlink(paragraph, child, formats)
-            elif child.tag == 'img':
-                self._add_image_run(paragraph, child)
-            else:
-                emit(self._get_text_content(child))
+            if isinstance(child.tag, str):
+                self._emit_child(paragraph, child, formats)
             emit(child.tail)
+
+    def _emit_child(self, paragraph, child: etree._Element, formats: frozenset) -> None:
+        """Emit one inline element. Nested formats add up: <strong><em> gives
+        a bold + italic run."""
+        if child.tag == 'a':
+            self._add_hyperlink(paragraph, child, formats)
+        elif child.tag == 'img':
+            self._add_image_run(paragraph, child)
+        elif child.tag == 'br':
+            paragraph.add_run().add_break()
+        else:
+            if child.tag in _INLINE_FORMAT_TAGS:
+                formats = formats | {_INLINE_FORMAT_TAGS[child.tag]}
+            self._emit_inline_content(paragraph, child, formats)
 
     def _add_hyperlink(self, paragraph, element: etree._Element, formats: frozenset) -> None:
         """
@@ -875,9 +843,10 @@ class DocxHtmlConverter:
             return
 
         width = height = None
-        queue = getattr(self, '_image_dims_queue', None)
-        if queue:
-            width, height = queue.pop(0)
+        sizes = self._image_sizes_left.get(_digest(image_bytes))
+        if sizes:
+            # The last size stays, for a picture the translation repeats.
+            width, height = sizes.pop(0) if len(sizes) > 1 else sizes[0]
 
         try:
             paragraph.add_run().add_picture(
@@ -886,27 +855,3 @@ class DocxHtmlConverter:
         except Exception:
             # python-docx raises UnrecognizedImageError for unsupported formats
             return
-
-    def _get_text_content(self, element: etree._Element) -> str:
-        """Extract all text content from an element and its children."""
-        return ''.join(element.itertext())
-
-    def _get_block_text(
-        self,
-        element: etree._Element,
-        exclude: Set[str] = frozenset()
-    ) -> str:
-        """
-        Extract text content, skipping the subtrees of excluded children.
-
-        The tail text of an excluded child is kept, so `<li>A<ul>…</ul>B</li>`
-        with exclude={'ul'} yields "AB" rather than dropping the trailing
-        text. Unlike _get_text_content, this is meant for block containers
-        whose nested blocks are rebuilt separately.
-        """
-        parts = [element.text or '']
-        for child in element:
-            if child.tag not in exclude:
-                parts.append(''.join(child.itertext()))
-            parts.append(child.tail or '')
-        return ''.join(parts)

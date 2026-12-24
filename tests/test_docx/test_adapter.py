@@ -5,7 +5,10 @@ Tests the adapter implementation for the generic orchestrator.
 """
 
 import os
+from io import BytesIO
+
 import pytest
+from docx import Document
 from unittest.mock import Mock
 
 from src.core.docx.docx_translation_adapter import DocxTranslationAdapter
@@ -169,6 +172,22 @@ class TestDocxTranslationAdapter:
         if '<' in html_content:
             # Tags should be restored
             assert isinstance(reconstructed, str)
+
+    def test_angle_brackets_typed_in_the_text_survive(self, temp_dir):
+        path = os.path.join(temp_dir, 'skill.docx')
+        source = Document()
+        source.add_paragraph('He used <Fire Ball> on it.')
+        source.save(path)
+
+        adapter = DocxTranslationAdapter()
+        html, context = adapter.extract_content(path, None)
+        text, tag_map, _ = adapter.preserve_structure(html, context, None)
+        # A model commonly answers "<Fire Ball>" for the "&lt;Fire Ball&gt;" it was sent.
+        answer = text.replace('&lt;', '<').replace('&gt;', '>')
+        rebuilt = adapter.finalize_output(
+            adapter.reconstruct_content([answer], tag_map, context), path, context, None)
+
+        assert Document(BytesIO(rebuilt)).paragraphs[0].text == 'He used <Fire Ball> on it.'
 
     def test_finalize_output(self, simple_docx_path, temp_dir):
         """Test output finalization (HTML → DOCX bytes)."""

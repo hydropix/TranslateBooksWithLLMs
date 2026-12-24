@@ -13,6 +13,7 @@ import { DomHelpers } from '../ui/dom-helpers.js';
 import { FileActions } from '../files/file-actions.js';
 import { formatElapsedTime, deriveRateContext, buildRecommendationContent } from './progress-manager.js';
 import { getFileIcon, createGenericEPUBIcon } from '../files/file-icons.js';
+import { buildSourceEncodingNotice } from '../files/source-encoding.js';
 import { t } from '../i18n/i18n.js';
 import {
     overridePanelHtml,
@@ -187,6 +188,9 @@ function populateCompletionCard(card, file, resultData) {
         `;
     topRow.appendChild(main);
     card.appendChild(topRow);
+
+    const encodingNotice = buildSourceEncodingNotice(resultData.source_encoding);
+    if (encodingNotice) card.appendChild(encodingNotice);
 
     const warningBlock = buildCompletionWarningBlock(file, resultData);
     if (warningBlock) {

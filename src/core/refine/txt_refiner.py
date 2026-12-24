@@ -14,6 +14,7 @@ from src.core.llm.exceptions import RateLimitError
 from src.core.text_processor import split_text_into_chunks
 from src.core.job import JobConfig, JobContext
 from src.core.translator import refine_chunks
+from src.utils.text_decoding import read_text_file
 
 
 async def _write_refined_output(
@@ -78,8 +79,11 @@ async def refine_txt_file(
         return False
 
     try:
-        async with aiofiles.open(input_filepath, 'r', encoding='utf-8') as f:
-            translated_text = await f.read()
+        warnings = []
+        translated_text = read_text_file(input_filepath, encoding=job.source_codec, warnings=warnings)
+        if log_callback:
+            for warning in warnings:
+                log_callback("input_warning", f"⚠️ {warning}")
     except Exception as e:
         err_msg = f"ERROR: Reading input file '{input_filepath}': {e}"
         if log_callback:

@@ -6,8 +6,6 @@ import re
 from typing import List, Dict
 from abc import ABC, abstractmethod
 
-from src.config import PLACEHOLDER_PATTERN
-
 
 class PostProcessingRule(ABC):
     """Abstract base class for post-processing rules"""
@@ -21,21 +19,6 @@ class PostProcessingRule(ABC):
     def description(self) -> str:
         """Return a description of what this rule does"""
         pass
-
-
-class RemoveResidualTagPlaceholdersRule(PostProcessingRule):
-    """Remove residual tag placeholders that might remain after tag restoration"""
-
-    def apply(self, text: str) -> str:
-        # Remove [id0], [id1], etc. (unified format)
-        text = re.sub(PLACEHOLDER_PATTERN, '', text)
-
-        return text
-
-    def description(self) -> str:
-        return "Remove residual tag placeholders after restoration"
-
-
 
 
 def is_french_typography(target_language: str) -> bool:
@@ -191,21 +174,6 @@ def clean_translated_text(text: str, verbose: bool = False, target_language: str
         The cleaned text
     """
     return default_post_processor.process(text, verbose, target_language=target_language)
-
-
-def clean_residual_tag_placeholders(text: str) -> str:
-    """
-    Clean up any residual TAG placeholders after tag restoration
-    This should be used as a final step before saving EPUB files
-    
-    Args:
-        text: The text to clean
-        
-    Returns:
-        The cleaned text without residual placeholders
-    """
-    cleaner = RemoveResidualTagPlaceholdersRule()
-    return cleaner.apply(text)
 
 
 # Example of how to create a custom rule:

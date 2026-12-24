@@ -13,6 +13,7 @@ import { StatusManager } from '../utils/status-manager.js';
 import { FileUpload, getFileStatusLabel } from '../files/file-upload.js';
 import { ProgressManager } from './progress-manager.js';
 import { renderTranslationTitle } from './progress-title.js';
+import { buildTerminalPayload } from './job-status.js';
 import { LifecycleManager } from '../utils/lifecycle-manager.js';
 import { t } from '../i18n/i18n.js';
 import { renderCompletionCard as renderCompletionCardView } from './completion-card.js';
@@ -22,10 +23,16 @@ const STORAGE_VERSION = 1;
 const STORAGE_KEY_PREFIX = 'tbl_translation_state';
 const TRANSLATION_STATE_STORAGE_KEY = `${STORAGE_KEY_PREFIX}_v${STORAGE_VERSION}`;
 
+// Job on which the queue launched in this browser currently stands.
+const QUEUE_JOB_STORAGE_KEY = `tbl_queue_job_v${STORAGE_VERSION}`;
+
 // Statuses that end a job server-side. Only these can reset the UI to idle.
 const TERMINAL_STATUSES = new Set(['completed', 'partial', 'error', 'interrupted', 'rate_limited']);
 // Statuses of a job that is still being worked on server-side.
 const ACTIVE_STATUSES = new Set(['running', 'queued']);
+// Status of a job a restarted server restored from its checkpoint: nothing
+// works on it until someone resumes it.
+const PAUSED_STATUS = 'paused';
 const MAX_OWNED_JOB_IDS = 50;
 
 // Debounce timer for discovering a job started on another device (issue #271).
@@ -80,11 +87,48 @@ export const TranslationTracker = {
     _saveStateDebounceMs: 100,
 
     /**
+     * Id of the job the user's own queue is waiting for, or null. The next
+     * file only starts after this job: a job adopted from another browser, or
+     * resumed by hand, must never launch a queue nobody started.
+     * @type {string|null}
+     */
+    _queueJobId: null,
+
+    /**
+     * Remember the queue's current job, across a page reload too.
+     * @param {string|null} translationId - null when the queue is over
+     */
+    setQueueJob(translationId) {
+        if (this._queueJobId === translationId) return;
+        const previousId = this._queueJobId;
+        this._queueJobId = translationId;
+        try {
+            if (translationId) {
+                localStorage.setItem(QUEUE_JOB_STORAGE_KEY, translationId);
+            } else if (localStorage.getItem(QUEUE_JOB_STORAGE_KEY) === previousId) {
+                // Otherwise another tab already went on with the queue.
+                localStorage.removeItem(QUEUE_JOB_STORAGE_KEY);
+            }
+        } catch (error) {
+            console.warn('Failed to save the queue job:', error);
+        }
+    },
+
+    _restoreQueueJob() {
+        try {
+            this._queueJobId = localStorage.getItem(QUEUE_JOB_STORAGE_KEY) || null;
+        } catch (error) {
+            console.warn('Failed to restore the queue job:', error);
+        }
+    },
+
+    /**
      * Initialize translation tracker
      */
     async initialize() {
         // Clean up old storage versions
         this.cleanupOldStorageVersions();
+        this._restoreQueueJob();
 
         // Setup event listeners FIRST (they need to be ready before any state changes)
         this.setupEventListeners();
@@ -219,6 +263,8 @@ export const TranslationTracker = {
 
                         MessageLogger.addLog(t('translation:session_sync_log', { status: serverState.status }));
                         this.resetUIToIdle();
+                    } else if (serverState.status === PAUSED_STATUS) {
+                        this.releasePausedJob(currentJob.translationId);
                     } else if (ACTIVE_STATUSES.has(serverState.status)) {
                         // Calculate progress from stats if available
                         if (serverState.stats) {
@@ -390,7 +436,8 @@ export const TranslationTracker = {
      * by FileUpload as 'Queued' entries of `files.toProcess`, and when the
      * restored job reports a terminal status, finishCurrentFileTranslation
      * dispatches `processNextFile`, which makes BatchController pick the next
-     * 'Queued' file.
+     * 'Queued' file. Only for a job of the queue launched here: see
+     * advanceQueueAfter.
      *
      * Closing or reloading the page does not interrupt the running job: it
      * keeps going on the server and is restored here on the next load.
@@ -505,7 +552,8 @@ export const TranslationTracker = {
      * - Gone from the active list: read its final status and, if terminal,
      *   replay it through handleTranslationUpdate (completion card, queue
      *   advance, ...).
-     * - Unknown to the server (404): reset the UI to idle.
+     * - Paused by a server restart, or unknown to the server (404): reset the
+     *   UI to idle.
      *
      * Never throws.
      */
@@ -552,13 +600,9 @@ export const TranslationTracker = {
 
             const status = data.status;
             if (TERMINAL_STATUSES.has(status)) {
-                this.handleTranslationUpdate({
-                    translation_id: translationId,
-                    status,
-                    result: data.result_preview || `[${status}]`,
-                    error: data.error,
-                    stats: data.stats
-                });
+                this.handleTranslationUpdate(buildTerminalPayload(translationId, data));
+            } else if (status === PAUSED_STATUS) {
+                this.releasePausedJob(translationId);
             } else if (ACTIVE_STATUSES.has(status) && data.stats) {
                 // Listed as inactive a moment ago but running now (or the
                 // list call failed): still refresh the counters we have.
@@ -567,6 +611,25 @@ export const TranslationTracker = {
         } catch (error) {
             console.warn('Failed to resync current job:', error);
         }
+    },
+
+    /**
+     * The server restarted during this job and only kept its checkpoint. Free
+     * the page: the job is in the resumable list and the waiting files need a
+     * click on Start. The queue still belongs to this job, so it goes on if
+     * the job is resumed first.
+     * @param {string} translationId
+     */
+    releasePausedJob(translationId) {
+        const currentJob = StateManager.getState('translation.currentJob');
+        if (currentJob?.translationId !== translationId) return;
+
+        const name = currentJob.fileRef?.name || '';
+        MessageLogger.resetProgressTracking();
+        this.updateFileStatusInList(name, 'Interrupted');
+        this.resetUIToIdle();
+        MessageLogger.showMessage(t('translation:translation_interrupted_msg', { name }), 'info');
+        MessageLogger.addLog(t('translation:session_sync_log', { status: PAUSED_STATUS }));
     },
 
     /**
@@ -643,7 +706,8 @@ export const TranslationTracker = {
         const currentFile = currentJob.fileRef;
 
         if (data.log) {
-            MessageLogger.addLog(`[${currentFile.name}] ${data.log}`);
+            MessageLogger.addLog(`[${currentFile.name}] ${data.log}`,
+                { fileName: currentFile.name, level: data.log_entry?.level });
         }
 
         // Progress is now calculated from stats in ProgressManager.update()
@@ -686,10 +750,14 @@ export const TranslationTracker = {
             );
             this.updateActiveTranslationsState();
         } else if (data.status === 'rate_limited') {
+            // `provider_access`: paused too, but because the provider refused
+            // the API key or the account has no credit left.
+            const refused = data.error_code === 'provider_access';
             MessageLogger.resetProgressTracking();
             this.finishCurrentFileTranslation(
-                t('translation:translation_rate_limited_msg', { name: currentFile.name }),
-                'info',
+                t(refused ? 'translation:translation_access_refused_msg' : 'translation:translation_rate_limited_msg',
+                    { name: currentFile.name }),
+                refused ? 'error' : 'info',
                 data
             );
             this.updateActiveTranslationsState();
@@ -813,7 +881,7 @@ export const TranslationTracker = {
             currentFile.name,
             resultData.status === 'completed' ? 'Completed' :
             resultData.status === 'partial' ? 'Partial' :
-            resultData.status === 'interrupted' ? 'Interrupted' :
+            resultData.status === 'interrupted' || resultData.error_code === 'provider_access' ? 'Interrupted' :
             resultData.status === 'rate_limited' ? 'Rate Limited' : 'Error'
         );
 
@@ -839,16 +907,33 @@ export const TranslationTracker = {
         StateManager.setState('translation.currentJob', null);
 
         if (resultData.status === 'completed') {
-            this.processNextFileInQueue();
+            this.advanceQueueAfter(currentJob.translationId);
         } else if (resultData.status === 'interrupted') {
+            // The user stopped the queue: only Start launches it again.
+            if (currentJob.translationId === this._queueJobId) this.setQueueJob(null);
             MessageLogger.addLog(t('translation:batch_stopped_user_log'));
             this.resetUIToIdle();
         } else if (resultData.status === 'rate_limited') {
-            MessageLogger.addLog(t('translation:batch_paused_log'));
+            MessageLogger.addLog(t(resultData.error_code === 'provider_access'
+                ? 'translation:batch_paused_access_log' : 'translation:batch_paused_log'));
             this.resetUIToIdle();
         } else {
-            this.processNextFileInQueue();
+            this.advanceQueueAfter(currentJob.translationId);
         }
+    },
+
+    /**
+     * Go on with the queue after a finished job, unless files are waiting in a
+     * queue that this job does not belong to: those wait for a click on Start.
+     * @param {string} translationId - Job that just finished
+     */
+    advanceQueueAfter(translationId) {
+        const filesToProcess = StateManager.getState('files.toProcess') || [];
+        if (translationId !== this._queueJobId && filesToProcess.some(f => f.status === 'Queued')) {
+            this.resetUIToIdle();
+            return;
+        }
+        this.processNextFileInQueue();
     },
 
     /**
@@ -978,9 +1063,8 @@ export const TranslationTracker = {
         DomHelpers.setDisabled('translateBtn', filesToProcess.length === 0 || !StatusManager.isConnected());
         DomHelpers.setText('translateBtn', t('translation:start_batch_with_icon'));
 
-        if (filesToProcess.length === 0) {
-            DomHelpers.hide('progressSection');
-        }
+        // Nothing runs any more, even with files still waiting.
+        DomHelpers.hide('progressSection');
 
         this.updateActiveTranslationsState();
 

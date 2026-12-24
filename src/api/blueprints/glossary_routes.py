@@ -22,7 +22,7 @@ from src.core.glossary import build_cast_block, build_glossary_block, filter_glo
 from src.core.glossary import suggest_terms as ner_suggest_terms
 from src.core.glossary.models import GlossaryConfig
 from src.core.glossary.name_scan import take_glossary_samples
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ProviderAccessError, RateLimitError
 from src.api.services.credential_guard import guard_request_credentials, server_default_endpoint
 from src.utils import document_sampler
 from src.utils.document_sampler import extract_samples_from_upload
@@ -805,6 +805,9 @@ def create_glossary_blueprint(store: Optional[GlossaryStore] = None):
                 "full_text_chars": full_text_chars,
             })
 
+        except ProviderAccessError as e:
+            logger.warning(f"Provider access refused while suggesting terms for glossary {gid}: {e}")
+            return jsonify({"error": str(e), "provider": e.provider}), 502
         except RateLimitError as e:
             logger.warning(
                 f"Rate limited while suggesting terms for glossary {gid}: "

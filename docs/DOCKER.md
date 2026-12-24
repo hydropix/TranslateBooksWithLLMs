@@ -14,9 +14,10 @@ docker pull ghcr.io/hydropix/translatebookswithllms:latest
 
 ```bash
 docker run -d \
-  -p 5000:5000 \
+  -p 127.0.0.1:5000:5000 \
   -v $(pwd)/translated_files:/app/translated_files \
   -v $(pwd)/logs:/app/logs \
+  -v $(pwd)/data:/app/data \
   -e API_ENDPOINT=http://host.docker.internal:11434/api/generate \
   -e DEFAULT_MODEL=qwen3:14b \
   ghcr.io/hydropix/translatebookswithllms:latest
@@ -24,13 +25,29 @@ docker run -d \
 
 Access the web interface at: `http://localhost:5000`
 
+`/app/data` holds the checkpoints and the uploaded files. Without this mount, interrupted translations are lost with the container.
+
+### Who Can Open the Page
+
+The web UI has no password: anyone who can open it can use your API keys and read or delete the translated files. The port mapping decides who can reach it.
+
+| Port mapping | Who can open the page |
+|--------------|-----------------------|
+| `-p 127.0.0.1:5000:5000` (examples in this guide) | Only the computer that runs Docker |
+| `-p 5000:5000` (`docker-compose.yml` files of the repository) | Every device that can reach this computer on port 5000. Use it on a network you trust only |
+
+The application listens on all interfaces **inside** the container (`HOST=0.0.0.0`, set by the image), which `-p` needs. Images up to 1.8.6 do not set it: add `-e HOST=0.0.0.0` to run them. Do not set `HOST=127.0.0.1` with `-p`: the page would be unreachable.
+
+With `--network host` (Linux), there is no port mapping and `HOST` applies to the computer itself: add `-e HOST=127.0.0.1` to keep the page private.
+
 ## Available Image Tags
 
-- `latest` - Latest stable version from main branch
-- `v1.2.3` - Specific semantic version (e.g., v1.0.0, v2.1.3)
-- `v1.2` - Latest patch version of major.minor (e.g., v1.2)
-- `v1` - Latest minor and patch of major version
-- `main-<sha>` - Specific commit from main branch
+Version tags have no `v` prefix.
+
+- `latest` - Latest release
+- `1.8.6` - Specific version
+- `1.8` - Latest patch version of 1.8
+- `1` - Latest 1.x version
 
 ## Using Docker Compose
 
@@ -47,7 +64,7 @@ API_ENDPOINT=http://host.docker.internal:11434/api/generate
 DEFAULT_MODEL=qwen3:14b
 LLM_PROVIDER=ollama
 PORT=5000
-OLLAMA_NUM_CTX=2048
+OLLAMA_NUM_CTX=4096
 REQUEST_TIMEOUT=900
 ```
 
@@ -60,7 +77,7 @@ services:
   translate-book:
     image: ghcr.io/hydropix/translatebookswithllms:latest
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       - ./translated_files:/app/translated_files
       - ./logs:/app/logs
@@ -93,7 +110,7 @@ services:
   translate-book:
     image: ghcr.io/hydropix/translatebookswithllms:latest
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       - API_ENDPOINT=http://ollama-server.local:11434/api/generate
       - LLM_PROVIDER=ollama
@@ -104,6 +121,7 @@ services:
     volumes:
       - ./translated_files:/app/translated_files
       - ./logs:/app/logs
+      - ./data:/app/data
 ```
 
 **Note:** Docker Desktop isolates containers from your local network. Use `extra_hosts` to map hostnames to IP addresses.
@@ -126,10 +144,11 @@ Docker automatically pulls the correct architecture for your system.
 | `GEMINI_API_KEY` | Gemini API key | - |
 | `OPENAI_API_KEY` | OpenAI API key | - |
 | `PORT` | Web server port | `5000` |
+| `HOST` | Address the server listens on inside the container. Leave it alone, see [Who Can Open the Page](#who-can-open-the-page) | `0.0.0.0` in the image |
 | `ALLOWED_HOSTS` | Comma-separated host names (optional port) accepted in the `Host` header; when set, requests under any other name get HTTP 403 (loopback names always pass). When unset with `HOST=0.0.0.0`, only local-network names and private addresses are accepted, so a reverse proxy with a public name must be listed here | - |
-| `OLLAMA_NUM_CTX` | Context window size | `2048` |
-| `REQUEST_TIMEOUT` | API timeout (seconds) | `900` |
-| `MAX_TOKENS_PER_CHUNK` | Tokens per translation chunk | `400` |
+| `OLLAMA_NUM_CTX` | Context window size | `4096` |
+| `REQUEST_TIMEOUT` | API timeout (seconds) | `300` |
+| `MAX_TOKENS_PER_CHUNK` | Tokens per translation chunk | `450` |
 | `SIGNATURE_ENABLED` | Add signature to translations | `true` |
 | `ATTRIBUTION_PAGE_ENABLED` | Append an attribution page to translated EPUBs | `true` |
 
@@ -140,7 +159,7 @@ Docker automatically pulls the correct architecture for your system.
 ```bash
 -v /path/to/translated_files:/app/translated_files  # Output files
 -v /path/to/logs:/app/logs                         # Application logs
--v /path/to/data:/app/data                         # Uploads and temp data
+-v /path/to/data:/app/data                         # Checkpoints and uploads, required to resume
 ```
 
 ### Permissions
@@ -158,7 +177,9 @@ chmod 755 translated_files logs data
 
 ```bash
 docker run -d \
-  -p 5000:5000 \
+  -p 127.0.0.1:5000:5000 \
+  -v $(pwd)/translated_files:/app/translated_files \
+  -v $(pwd)/data:/app/data \
   -e API_ENDPOINT=http://host.docker.internal:11434/api/generate \
   -e DEFAULT_MODEL=qwen3:14b \
   ghcr.io/hydropix/translatebookswithllms:latest
@@ -182,10 +203,13 @@ services:
   translate-book:
     image: ghcr.io/hydropix/translatebookswithllms:latest
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       - API_ENDPOINT=http://ollama:11434/api/generate
       - DEFAULT_MODEL=qwen3:14b
+    volumes:
+      - ./translated_files:/app/translated_files
+      - ./data:/app/data
     depends_on:
       - ollama
 
@@ -199,7 +223,9 @@ volumes:
 
 ```bash
 docker run -d \
-  -p 5000:5000 \
+  -p 127.0.0.1:5000:5000 \
+  -v $(pwd)/translated_files:/app/translated_files \
+  -v $(pwd)/data:/app/data \
   -e LLM_PROVIDER=gemini \
   -e GEMINI_API_KEY=your_api_key_here \
   -e DEFAULT_MODEL=gemini-3.6-flash \
@@ -210,7 +236,9 @@ docker run -d \
 
 ```bash
 docker run -d \
-  -p 5000:5000 \
+  -p 127.0.0.1:5000:5000 \
+  -v $(pwd)/translated_files:/app/translated_files \
+  -v $(pwd)/data:/app/data \
   -e LLM_PROVIDER=openai \
   -e OPENAI_API_KEY=your_api_key_here \
   -e API_ENDPOINT=https://api.openai.com/v1/chat/completions \
@@ -275,12 +303,15 @@ cd TranslateBookWithLLM
 docker build -f deployment/Dockerfile -t my-custom-translator .
 
 # Run your custom image
-docker run -d -p 5000:5000 my-custom-translator
+docker run -d -p 127.0.0.1:5000:5000 \
+  -v $(pwd)/translated_files:/app/translated_files \
+  -v $(pwd)/data:/app/data \
+  my-custom-translator
 ```
 
 ## Security Considerations
 
-- **Access**: The web UI has no password, and `-p 5000:5000` publishes it on every network interface of the host. Anyone who can reach the port has full control of the application. To limit it to the host itself, publish it as `-p 127.0.0.1:5000:5000` (or `"127.0.0.1:5000:5000"` under `ports:` in a compose file); to open it wider, put it behind a reverse proxy that asks for a login
+- **Access**: The web UI has no password. See [Who Can Open the Page](#who-can-open-the-page); to open it beyond a network you trust, put it behind a reverse proxy that asks for a login
 - **API Keys**: Never commit API keys to `.env` files in version control
 - **Network**: Use Docker networks to isolate containers
 - **Volumes**: Mount volumes with minimal necessary permissions
@@ -288,9 +319,7 @@ docker run -d -p 5000:5000 my-custom-translator
 
 ## GitHub Container Registry
 
-Images are automatically built and published to GitHub Container Registry when:
-- New commits are pushed to `main` branch (tagged as `latest`)
-- New version tags are created (e.g., `v1.0.0`)
+Images are built and published to GitHub Container Registry when a release is tagged in Git: tag `v1.8.6` publishes the image tags `1.8.6`, `1.8`, `1` and `latest`. A commit pushed to `main` publishes nothing.
 
 ### Pulling Specific Versions
 
@@ -299,10 +328,7 @@ Images are automatically built and published to GitHub Container Registry when:
 docker pull ghcr.io/hydropix/translatebookswithllms:latest
 
 # Specific version
-docker pull ghcr.io/hydropix/translatebookswithllms:v1.2.3
-
-# Specific commit
-docker pull ghcr.io/hydropix/translatebookswithllms:main-abc1234
+docker pull ghcr.io/hydropix/translatebookswithllms:1.8.6
 ```
 
 ## CI/CD Integration

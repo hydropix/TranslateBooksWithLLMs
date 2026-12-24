@@ -18,6 +18,7 @@ import src.core.llm.factory as llm_factory_module
 import src.core.translator as translator_module
 from src.core.adapters.generic_translator import GenericTranslator
 from src.core.adapters.srt_adapter import SrtAdapter
+from src.core.srt_processor import SRTProcessor
 from src.persistence.checkpoint_manager import CheckpointManager
 from tests.job_helpers import make_ctx, make_job
 
@@ -159,6 +160,73 @@ async def test_complete_response_does_not_retry(tmp_path, cm, monkeypatch):
     assert success is True
     assert len(calls) == 1
     assert cm.get_job("job")["status"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [
+    "[0]\n[1]\n[2]CHARLIE TROIS",
+    "[0]ALPHA UN [1] BRAVO DEUX [2]",
+    "Voici : [2] [1] [0]",
+], ids=["empty-markers", "empty-last", "markers-without-text"])
+async def test_markers_without_their_text_are_missing(tmp_path, answer):
+    """The markers were all "present", yet cues kept their source text (TXT-7)."""
+    input_file = tmp_path / "in.srt"
+    input_file.write_text(SRT, encoding="utf-8")
+    adapter = SrtAdapter(str(input_file), str(tmp_path / "out.srt"), {})
+    assert await adapter.prepare_for_translation()
+    assert adapter.validate_unit_translation("block_0", answer) is not None
+
+
+@pytest.mark.asyncio
+async def test_glued_markers_are_read_as_separate_cues(tmp_path, cm, monkeypatch):
+    calls = []
+    _patch_llm(monkeypatch, ["<answer>[0]ALPHA UN.[1]BRAVO [9] DEUX.[2]CHARLIE TROIS."], calls)
+
+    success, output_file = await _run(tmp_path, cm)
+
+    assert success is True
+    assert len(calls) == 1
+    cues = SRTProcessor().parse_srt(output_file.read_text(encoding="utf-8"))
+    assert [c["text"] for c in cues] == [
+        "ALPHA UN.", "BRAVO [9] DEUX.", "CHARLIE TROIS."]
+
+
+@pytest.mark.asyncio
+async def test_cue_without_words_is_not_required(tmp_path):
+    input_file = tmp_path / "in.srt"
+    input_file.write_text(SRT.replace("bravo two", "\u266a"), encoding="utf-8")
+    adapter = SrtAdapter(str(input_file), str(tmp_path / "out.srt"), {})
+    assert await adapter.prepare_for_translation()
+    answer = "[0]ALPHA UN\n[1]\n[2]CHARLIE TROIS"
+    assert adapter.validate_unit_translation("block_0", answer) is None
+    assert await adapter.save_unit_translation("block_0", answer)
+    assert "\u266a" in (await adapter.reconstruct_output()).decode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_unreadable_parts_are_logged(tmp_path, cm, monkeypatch):
+    logs = []
+    _patch_llm(monkeypatch, [COMPLETE], [])
+    monkeypatch.setitem(globals(), "SRT", "Some title\n\n" + SRT)
+    success, _ = await _run(tmp_path, cm, logs)
+    assert success is True
+    assert any(t == "input_warning" and "Some title" in m for t, m in logs)
+
+
+@pytest.mark.asyncio
+async def test_resume_of_a_job_that_had_read_fewer_cues(tmp_path):
+    """The older parser skipped cue 2, so its blocks point at shifted cues."""
+    input_file = tmp_path / "in.srt"
+    input_file.write_text(SRT.replace("00:00:03,000 -->", "00:00:03.000 -->"), encoding="utf-8")
+    adapter = SrtAdapter(str(input_file), str(tmp_path / "out.srt"), {"lines_per_block": 1})
+    assert await adapter.prepare_for_translation()
+    await adapter.resume_from_checkpoint({"resume_from_index": 2, "chunks": [
+        {"chunk_index": 0, "status": "completed", "original_text": "[0]alpha one",
+         "translated_text": "[0]ALPHA UN", "chunk_data": {"local_to_global": {"0": 0}}},
+        {"chunk_index": 1, "status": "completed", "original_text": "[0]charlie three",
+         "translated_text": "[0]CHARLIE TROIS", "chunk_data": {"local_to_global": {"0": 1}}},
+    ]})
+    assert adapter.translations == {0: "ALPHA UN"}
 
 
 def _fake_factory(client_cls):

@@ -88,7 +88,10 @@ def test_failed_state_save_keeps_the_previous_state(cm, monkeypatch):
         _break_writes(patch)
         assert cm.save_xhtml_partial_state('job', 'c.xhtml', _state(done=3)) is False
     assert cm.load_xhtml_partial_state('job', 'c.xhtml').current_chunk_index == 2
-    assert [p.name for p in (cm.job_dir('job') / 'xhtml_states').iterdir()] == ['c.xhtml.json']
+    # The state and its source companion, no temporary file left behind.
+    names = sorted((p.name for p in (cm.job_dir('job') / 'xhtml_states').iterdir()),
+                   key=lambda name: name.endswith('.source'))
+    assert names[0] == 'c.xhtml.json' and len(names) == 2 and names[1].endswith('.source')
 
 
 def test_failed_chapter_save_keeps_the_previous_chapter(cm, monkeypatch, tmp_path):
@@ -130,6 +133,33 @@ async def test_unsaved_progress_is_reported_not_announced_as_saved(monkeypatch):
         log_callback=lambda key, message='', **kw: events.append(key))
     assert 'xhtml_checkpoint_failed' in events
     assert 'xhtml_checkpoint_saved' not in events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('finished', [2, 7])
+async def test_ctrl_c_keeps_every_finished_chunk(cm, monkeypatch, finished):
+    """Ctrl+C cancels the task between two periodic saves (one every 5 chunks)."""
+    reached = asyncio.Event()
+
+    async def fake(text, *args, chunk_index=None, **kwargs):
+        if chunk_index == finished:
+            reached.set()
+            await asyncio.Event().wait()
+        return text.upper()
+
+    monkeypatch.setattr(chunk_loop, 'translate_chunk_with_fallback', fake)
+    chunks = [{'text': f'hello {i}', 'local_tag_map': {}, 'global_indices': []} for i in range(9)]
+    task = asyncio.ensure_future(run_chunk_loop(
+        chunks, checkpoint_manager=cm, translation_id='job', file_href='c.xhtml',
+        source_language='English', target_language='French', model_name='m'))
+    await asyncio.wait_for(reached.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    state = cm.load_xhtml_partial_state('job', 'c.xhtml')
+    assert state.current_chunk_index == finished
+    assert state.translated_chunks == [f'HELLO {i}' for i in range(finished)]
 
 
 # -- .env ----------------------------------------------------------------------

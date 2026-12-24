@@ -18,9 +18,9 @@ from .txt_adapter import TxtAdapter
 from .srt_adapter import SrtAdapter
 from .pgn_adapter import PgnAdapter
 from .markdown_adapter import MarkdownAdapter
+from .detected_type import detect_job_file_type
 from .exceptions import UnsupportedFormatError
 from src.core.job import JobConfig, JobContext, JobResult
-from src.utils.file_detector import detect_file_type, detect_file_type_by_content
 
 
 def _ensure_checkpoint_job(
@@ -54,30 +54,6 @@ def _ensure_checkpoint_job(
     except Exception as e:
         # Checkpointing is best effort; never block a translation over it.
         print(f"Could not create checkpoint job {translation_id}: {e}")
-
-
-def _detect_type(input_filepath: str, ctx: JobContext) -> str:
-    """Detect the format, by extension first, then by content."""
-    _, ext = os.path.splitext(input_filepath.lower())
-
-    # Use content-based detection for file type determination
-    # This handles files with non-standard extensions (e.g., .log, .text, .md)
-    try:
-        detected_type = detect_file_type(input_filepath)
-    except ValueError:
-        # If detection fails, try content-based detection as fallback
-        detected_type = detect_file_type_by_content(input_filepath)
-        if detected_type is None:
-            raise UnsupportedFormatError(
-                f"Cannot determine file type for: {ext}. "
-                f"The file does not appear to be a supported format."
-            )
-
-    # Log detected type if different from extension
-    if detected_type != ext.lstrip('.'):
-        ctx.log("file_type_detected",
-                f"📄 File with extension '{ext}' detected as '{detected_type.upper()}' format")
-    return detected_type
 
 
 def _resolve_workers(job: JobConfig, ctx: JobContext) -> int:
@@ -154,7 +130,7 @@ async def translate_file(job: JobConfig, ctx: JobContext) -> JobResult:
     job = job.with_changes(parallel_workers=parallel_workers)
 
     input_filepath = job.input_path
-    detected_type = _detect_type(input_filepath, ctx)
+    detected_type = detect_job_file_type(input_filepath, ctx)
 
     # The EPUB/DOCX/PDF pipelines save checkpoint chunks without ever creating
     # the parent job row, which only worked because the web handler creates
@@ -226,6 +202,7 @@ async def translate_file(job: JobConfig, ctx: JobContext) -> JobResult:
         'min_chunk_size': job.min_chunk_size,
         'max_tokens_per_chunk': job.max_tokens_per_chunk,
         'prompt_options': job.engine_prompt_options(),
+        'source_encoding': job.source_codec,
     }
 
     adapter = adapter_class(

@@ -3,8 +3,9 @@ Per-chunk glossary filtering.
 
 Latin terms are matched with word boundaries (so "Fan" does not match "Fantasy").
 Boundaries apply per edge, and only on an edge that is a word character, so
-terms like "C++" or "Ph.D." still match. CJK terms are matched as substrings
-(no word boundary concept in CJK scripts). Overlapping occurrences resolve to
+terms like "C++" or "Ph.D." still match. Terms in a script written without
+spaces between words (CJK, Thai, Lao, Khmer, Burmese) are matched as substrings.
+Overlapping occurrences resolve to
 the longest one, so a one-character CJK name does not fire inside a longer
 glossary term that contains it (the term-fix matcher shares this logic).
 The filter returns only the subset of glossary entries that actually appear in
@@ -20,6 +21,8 @@ the entry if ANY of the alternatives appears in the chunk; occurrence counts
 are summed across alternatives.
 """
 import re
+import unicodedata
+from functools import lru_cache
 from typing import Dict, List, Tuple
 
 from src.core.glossary.models import GlossaryConfig
@@ -33,11 +36,25 @@ def _is_cjk(text: str) -> bool:
 
 _WORD_CHAR_RE = re.compile(r'\w')
 
+# Thai, Lao, Burmese and Khmer do not separate words with spaces either, but
+# their syllables are made of several characters: a match must not start or stop
+# inside one ("กา" is not found in "ก้าว").
+_SEA_SCRIPTS = ((0x0E00, 0x0EFF), (0x1000, 0x109F), (0x1780, 0x17FF))
+_SEA_RE = re.compile('[' + ''.join(f'{chr(a)}-{chr(b)}' for a, b in _SEA_SCRIPTS) + ']')
+# Vowels written before the consonant they belong to (Thai, Lao).
+_SEA_LEADING = 'เ-ไເ-ໄ'
+# Signs that continue the syllable: combining marks, and the Thai and Lao vowels
+# that Unicode classes as letters.
+_SEA_TRAILING = 'ะาำๅະາຳ' + ''.join(
+    chr(c) for a, b in _SEA_SCRIPTS for c in range(a, b + 1)
+    if unicodedata.category(chr(c)).startswith('M'))
+
 
 def term_pattern(term: str, prefix: bool = False) -> str:
     """Regex for one term, shared by the glossary filter and the term-fix matcher.
 
-    CJK terms are plain substrings. Otherwise each edge gets its own boundary,
+    CJK terms are plain substrings, and so are Thai, Lao, Khmer and Burmese
+    ones, on syllable limits. Otherwise each edge gets its own boundary,
     and only when that edge is a word character: "C++" is anchored on the
     left only, "Ph.D." too, "(x)" on neither side. With `prefix`, the term
     may be followed by more word characters (a "term*" wildcard).
@@ -45,12 +62,22 @@ def term_pattern(term: str, prefix: bool = False) -> str:
     body = re.escape(term)
     if _is_cjk(term):
         return body
+    if _SEA_RE.search(term):
+        return f"(?<![{_SEA_LEADING}]){body}(?![{_SEA_TRAILING}])"
     left = r"(?<!\w)" if _WORD_CHAR_RE.match(term[0]) else ""
     if prefix:
         right = r"\w*"
     else:
         right = r"(?!\w)" if _WORD_CHAR_RE.match(term[-1]) else ""
     return f"{left}{body}{right}"
+
+
+# `re` keeps 512 compiled patterns: a glossary of 2000 terms was compiled again
+# for every chunk. Larger than any usual glossary, since a cache scanned in order
+# keeps nothing once it is too small.
+@lru_cache(maxsize=20_000)
+def _compiled_term(term: str, prefix: bool, flags: int) -> 're.Pattern':
+    return re.compile(term_pattern(term, prefix=prefix), flags)
 
 
 def longest_non_overlapping(candidates: List[Tuple]) -> List[Tuple]:
@@ -125,7 +152,7 @@ def filter_glossary(
     candidates: List[Tuple[int, int, int]] = []  # (start, end, entry_index)
     for entry_index, (source, _target) in enumerate(sorted_terms):
         for alt in _split_alternatives(source):
-            for m in re.finditer(term_pattern(alt, prefix=prefix), chunk, flags):
+            for m in _compiled_term(alt, prefix, flags).finditer(chunk):
                 if m.end() > m.start():
                     candidates.append((m.start(), m.end(), entry_index))
 

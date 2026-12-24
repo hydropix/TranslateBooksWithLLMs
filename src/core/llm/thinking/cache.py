@@ -108,6 +108,12 @@ class ThinkingCache:
 
         return None
 
+    def supports_think_param(self, model: str, endpoint: str = "") -> bool:
+        """Whether the cached model accepts the "think" parameter (True if unknown)."""
+        self.load()
+        entry = self._cache.get(f"{model}@{endpoint}" if endpoint else model) or {}
+        return entry.get("supports_think_param") is not False
+
     def set(
         self,
         model: str,

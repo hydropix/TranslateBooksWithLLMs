@@ -114,6 +114,11 @@ class OpenAIChatProvider(LLMProvider):
         self._reasoning_off_step: Dict[str, int] = {}
 
     # ------------------------------------------------------------ config
+    def _get_fallback_models(self) -> List[Dict[str, Any]]:
+        """The provider's built-in list, for when its catalog cannot be fetched."""
+        return [{"id": m, "name": m, "context_length": self._context_limit_for(m)}
+                for m in self.FALLBACK_MODELS]
+
     def _context_limit_for(self, model_name: str) -> int:
         """Context window for ``model_name`` from ``MODEL_CONTEXT_SIZES``."""
         model_lower = (model_name or "").lower()

@@ -15,7 +15,7 @@ from src.prompts.prompts import (
     PLAIN_TEXT_KEEP_EMPHASIS_OPTION, generate_translation_prompt, generate_refinement_prompt,
 )
 from src.core.common.emphasis_markers import remove_markers
-from .llm import RateLimitError, ReasoningEffortRejectedError, LLMResponse
+from .llm import ProviderAccessError, RateLimitError, ReasoningEffortRejectedError, LLMResponse
 from .request_core import (
     ChunkStatus,
     ContextBudget,
@@ -209,24 +209,6 @@ def previous_context_tail(text: Optional[str]) -> str:
     if start > 0 and not tail[start - 1].isspace() and " " in cut:
         cut = cut.split(" ", 1)[1]
     return cut.lstrip()
-
-
-def split_chunk_for_retry(main_content: str, target_ratio: float = 0.5) -> Tuple[str, str]:
-    """
-    Split a chunk into two parts for retry after context overflow.
-
-    Tries to split at a sentence boundary near the target ratio.
-
-    Args:
-        main_content: The text content to split
-        target_ratio: Target position for split (0.5 = middle)
-
-    Returns:
-        Tuple of (first_half, second_half), both stripped. Use
-        split_chunk_preserving_separator to also get the whitespace between them.
-    """
-    first, _, second = split_chunk_preserving_separator(main_content, target_ratio)
-    return first, second
 
 
 def split_chunk_preserving_separator(
@@ -927,7 +909,8 @@ async def refine_chunks(
                     runtime_state=runtime_state,
                 )
             except RateLimitError as e:
-                if log_callback and not isinstance(e, ReasoningEffortRejectedError):
+                if log_callback and not isinstance(
+                        e, (ReasoningEffortRejectedError, ProviderAccessError)):
                     retry_msg = f" (retry after ~{e.retry_after}s)" if e.retry_after else ""
                     log_callback("rate_limit_pause",
                         f"⏸️ Rate limited by {e.provider or 'API'}{retry_msg}. "

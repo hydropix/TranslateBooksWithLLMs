@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from src.core.llm import base as base_mod
-from src.core.llm.exceptions import ContextOverflowError, RateLimitError
+from src.core.llm.exceptions import ContextOverflowError, ProviderAccessError, RateLimitError
 from src.core.llm.factory import create_llm_provider
 from src.core.llm.policy import RetryPolicy
 from src.core.llm.thinking.behavior import ThinkingBehavior
@@ -263,7 +263,8 @@ async def test_openrouter_402_naming_max_tokens_is_not_an_overflow(sleeps):
         "tokens, but can only afford 1000."}})])
     provider = _attach(_make("openrouter", model="@preset/x", api_key=FAKE_KEY), wire)
     try:
-        assert await provider.generate("USER") is None
+        with pytest.raises(ProviderAccessError):
+            await provider.generate("USER")
     finally:
         await provider.close()
     assert len(wire.posts) == 1
@@ -382,7 +383,8 @@ async def test_openrouter_200_error_with_402_is_not_retried(sleeps):
         "code": 402, "message": "Insufficient credits"}}), _ok()])
     provider = _attach(_make("openrouter", model="@preset/x", api_key=FAKE_KEY), wire)
     try:
-        assert await provider.generate("USER") is None
+        with pytest.raises(ProviderAccessError):
+            await provider.generate("USER")
     finally:
         await provider.close()
     assert len(wire.posts) == 1

@@ -17,6 +17,7 @@ from src.config import (
 from src.core.epub.archive import (
     extract_epub, parse_epub_manifest, repackage_epub,
 )
+from src.core.chunking.reassembly import join_inline
 from src.core.epub.body_reassembly import escape_stray_markup, replace_body
 from src.core.epub.chunk_refinement import refine_chunks
 from src.core.epub.document_chunking import chunk_document, tag_preserver_for
@@ -95,7 +96,7 @@ async def _refine_one_xhtml(
                          "Refinement interrupted before reconstruction")
         return False
 
-    full_text = escape_stray_markup(''.join(refined_chunks))
+    full_text = escape_stray_markup(join_inline(refined_chunks))
     final_html = tag_preserver_for(placeholder_format, container).restore_tags(full_text, global_tag_map)
 
     return replace_body(body_element, final_html, log_callback)

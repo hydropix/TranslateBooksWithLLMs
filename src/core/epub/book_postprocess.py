@@ -13,7 +13,6 @@ from lxml import etree
 from src.config import EPUB_SCRIPT_NORMALIZATION_ENABLED, EPUB_TRANSLATE_METADATA_ENABLED
 
 from ..llm.exceptions import ReasoningEffortRejectedError
-from ..post_processor import clean_residual_tag_placeholders
 from .archive import repackage_epub, serialize_xhtml
 from .book_state import BookRunState
 from .cjk_typography import apply_script_normalization_to_epub_directory
@@ -33,13 +32,6 @@ async def save_translated_files(
 
     for file_path_abs, doc_root in parsed_xhtml_docs.items():
         try:
-            # Clean residual placeholders
-            for element in doc_root.iter():
-                if element.text:
-                    element.text = clean_residual_tag_placeholders(element.text)
-                if element.tail:
-                    element.tail = clean_residual_tag_placeholders(element.tail)
-
             async with aiofiles.open(file_path_abs, 'wb') as f_out:
                 await f_out.write(serialize_xhtml(doc_root))
         except Exception as e_write:

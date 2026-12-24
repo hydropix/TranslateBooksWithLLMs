@@ -22,6 +22,7 @@ from src.core.job import JobConfig, JobContext
 from src.core.progress import Phase, ProgressReporter
 from src.core.srt_processor import SRTProcessor
 from src.core.subtitle_translator import refine_subtitle_translations
+from src.utils.text_decoding import read_text_file
 
 
 async def _write_refined_srt(
@@ -121,8 +122,8 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
         return False
 
     try:
-        async with aiofiles.open(input_filepath, 'r', encoding='utf-8') as f:
-            srt_content = await f.read()
+        warnings = []
+        srt_content = read_text_file(input_filepath, encoding=job.source_codec, warnings=warnings)
     except Exception as e:
         if log_callback:
             log_callback("srt_read_error",
@@ -140,6 +141,9 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
         if log_callback:
             log_callback("srt_no_subtitles", "No subtitles found in file")
         return False
+    if log_callback:
+        for warning in warnings + srt_processor.parse_warnings:
+            log_callback("input_warning", f"⚠️ {warning}")
 
     # Cues already refined by a previous, rate-limited pass (resume only).
     done_texts: Dict[int, str] = {}

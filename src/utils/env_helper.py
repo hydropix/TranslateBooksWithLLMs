@@ -161,12 +161,12 @@ def interactive_env_setup():
 
     elif config['LLM_PROVIDER'] == 'openai':
         config['OPENAI_API_KEY'] = input("   OpenAI API Key: ").strip()
-        config['API_ENDPOINT'] = input("   API endpoint [https://api.openai.com/v1/chat/completions]: ").strip() or 'https://api.openai.com/v1/chat/completions'
+        config['OPENAI_API_ENDPOINT'] = input("   API endpoint [https://api.openai.com/v1/chat/completions]: ").strip() or 'https://api.openai.com/v1/chat/completions'
         config['DEFAULT_MODEL'] = input(f"   Model [{OPENAI_DEFAULT_MODEL}]: ").strip() or OPENAI_DEFAULT_MODEL
 
     config['PORT'] = input("\n2️⃣  Web server port [5000]: ").strip() or '5000'
-    config['DEFAULT_SOURCE_LANGUAGE'] = input("3️⃣  Default source language [English]: ").strip() or 'English'
-    config['DEFAULT_TARGET_LANGUAGE'] = input("4️⃣  Default target language [Chinese]: ").strip() or 'Chinese'
+    config['DEFAULT_SOURCE_LANGUAGE'] = input("3️⃣  Default source language [auto-detect]: ").strip()
+    config['DEFAULT_TARGET_LANGUAGE'] = input("4️⃣  Default target language [browser language]: ").strip()
 
     # Write .env file
     try:
@@ -194,20 +194,20 @@ def interactive_env_setup():
 
             if config['LLM_PROVIDER'] == 'openai':
                 f.write(f"OPENAI_API_KEY={config.get('OPENAI_API_KEY', '')}\n")
+                f.write(f"OPENAI_API_ENDPOINT={config['OPENAI_API_ENDPOINT']}\n")
+                f.write(f"DEFAULT_MODEL={config['DEFAULT_MODEL']}\n")
             else:
                 f.write("OPENAI_API_KEY=\n")
 
             f.write("\n# Translation Settings\n")
             f.write(f"DEFAULT_SOURCE_LANGUAGE={config['DEFAULT_SOURCE_LANGUAGE']}\n")
             f.write(f"DEFAULT_TARGET_LANGUAGE={config['DEFAULT_TARGET_LANGUAGE']}\n")
-            f.write("MAIN_CHUNK_SIZE=1000\n")
+            f.write("MAX_TOKENS_PER_CHUNK=450\n")
             f.write("REQUEST_TIMEOUT=900\n")
 
             f.write("\n# Context Management\n")
             f.write("OLLAMA_NUM_CTX=8192\n")
             f.write("AUTO_ADJUST_CONTEXT=true\n")
-            f.write("MIN_CHUNK_SIZE=5\n")
-            f.write("MAX_CHUNK_SIZE=100\n")
 
             f.write("\n# Advanced\n")
             f.write("MAX_TRANSLATION_ATTEMPTS=3\n")

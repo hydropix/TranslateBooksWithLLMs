@@ -8,7 +8,7 @@ import asyncio
 import httpx
 import pytest
 
-from src.core.llm.exceptions import ContextOverflowError
+from src.core.llm.exceptions import ContextOverflowError, ProviderAccessError
 from src.core.llm.utils.error_classification import is_context_overflow_error
 
 FAKE_KEY = "YOUR_API_KEY_HERE"
@@ -75,6 +75,8 @@ async def test_auth_and_credit_errors_do_not_raise_overflow(monkeypatch, name, s
         lambda request: httpx.Response(status, json={"error": {"message": error}})))
     try:
         assert await provider.generate("Translate this") is None
+    except ProviderAccessError:
+        assert status in (401, 402)
     except ContextOverflowError:
         pytest.fail(f"HTTP {status} was classified as a context overflow")
     finally:

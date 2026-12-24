@@ -8,6 +8,7 @@
 import { StateManager } from '../core/state-manager.js';
 import { ApiClient } from '../core/api-client.js';
 import { MessageLogger } from '../ui/message-logger.js';
+import { buildTerminalPayload } from '../translation/job-status.js';
 import { t } from '../i18n/i18n.js';
 
 // Storage configuration with versioning
@@ -20,12 +21,59 @@ export const LifecycleManager = {
      * Handlers invoked when a visibility/interval consistency check finds the
      * server and the UI disagree. Injected from index.js so this module does not
      * import the tracker (translation-tracker.js already imports this module).
-     * @type {{onTerminalStatus: (data: object) => void, onJobMissing: () => void} | null}
+     * @type {{onTerminalStatus: (data: object) => void, onJobMissing: () => void, onJobPaused: (translationId: string) => void} | null}
      */
     _desyncHandlers: null,
 
     /**
-     * @param {{onTerminalStatus: (data: object) => void, onJobMissing: () => void}} handlers
+     * Session id of the server that served this page (and its API token). Kept
+     * in memory, not in localStorage, which other tabs overwrite.
+     * @type {string | null}
+     */
+    _pageSessionId: null,
+
+    _rememberPageSession(healthData) {
+        const id = healthData?.session_id || healthData?.startup_time;
+        if (id && !this._pageSessionId) this._pageSessionId = String(id);
+    },
+
+    /**
+     * The API token changes with every server process, so after a restart this
+     * tab only gets 401s. Reload it, but only when the server really is another
+     * one: the new page remembers the new id, so this cannot loop.
+     */
+    async _reloadIfServerRestarted() {
+        try {
+            const healthData = await ApiClient.healthCheck({ noCache: true });
+            const id = healthData?.session_id || healthData?.startup_time;
+            if (id && this._pageSessionId && String(id) !== this._pageSessionId) {
+                window.location.reload();
+            }
+        } catch (error) {
+            console.warn('Could not check server session:', error);
+        }
+    },
+
+    /**
+     * This tab just moved to a restarted server without a reload. Record the
+     * new session, or the next reload would take a job started since then for
+     * a leftover of the old server. A job of the old server is dropped by the
+     * usual checks: the new one answers 404 for it.
+     */
+    async followNewServerSession() {
+        try {
+            const healthData = await ApiClient.healthCheck({ noCache: true });
+            const id = healthData?.session_id || healthData?.startup_time;
+            if (!id) return;
+            this._pageSessionId = String(id);
+            localStorage.setItem(SERVER_SESSION_KEY, String(id));
+        } catch (error) {
+            console.warn('Could not read the new server session:', error);
+        }
+    },
+
+    /**
+     * @param {{onTerminalStatus: (data: object) => void, onJobMissing: () => void, onJobPaused: (translationId: string) => void}} handlers
      */
     setDesyncHandlers(handlers) {
         this._desyncHandlers = handlers;
@@ -44,6 +92,7 @@ export const LifecycleManager = {
         // leave it running (issue #349); restoreActiveTranslation picks it up
         // again on the next load.
         this.setupVisibilityChangeHandler();
+        window.addEventListener('serverSessionChanged', () => this.followNewServerSession());
         this.startStateConsistencyCheck();
     },
 
@@ -88,6 +137,7 @@ export const LifecycleManager = {
         window.addEventListener('load', async () => {
             try {
                 const healthData = await ApiClient.healthCheck();
+                this._rememberPageSession(healthData);
                 MessageLogger.addLog(t('common:server_health_ok'));
 
                 if (healthData.supported_formats) {
@@ -114,6 +164,7 @@ export const LifecycleManager = {
     async getServerSessionCheck() {
         try {
             const healthData = await ApiClient.healthCheck();
+            this._rememberPageSession(healthData);
             return await this.checkServerRestart(healthData);
         } catch (error) {
             console.warn('Could not check server session:', error);
@@ -203,17 +254,16 @@ export const LifecycleManager = {
             if (serverStatus === 'completed' || serverStatus === 'error' || serverStatus === 'interrupted' || serverStatus === 'rate_limited' || serverStatus === 'partial') {
                 MessageLogger.addLog(t('common:state_desync_syncing', { status: serverStatus }));
 
-                this._desyncHandlers?.onTerminalStatus({
-                    translation_id: tidToCheck,
-                    status: serverStatus,
-                    result: data.result_preview || `[${serverStatus}]`,
-                    error: data.error,
-                });
+                this._desyncHandlers?.onTerminalStatus(buildTerminalPayload(tidToCheck, data));
+            } else if (serverStatus === 'paused') {
+                this._desyncHandlers?.onJobPaused(tidToCheck);
             }
         } catch (error) {
             if (error.status === 404) {
                 MessageLogger.addLog(t('common:translation_job_missing'));
                 this._desyncHandlers?.onJobMissing();
+            } else if (error.status === 401) {
+                await this._reloadIfServerRestarted();
             } else {
                 console.error('Error checking state consistency:', error);
             }

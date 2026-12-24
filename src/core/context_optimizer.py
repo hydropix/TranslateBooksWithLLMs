@@ -116,7 +116,7 @@ def estimate_tokens_with_margin(
             encoder = get_encoder()
             if encoder is None:
                 raise RuntimeError("tiktoken encoding unavailable")
-            base_tokens = len(encoder.encode(text))
+            base_tokens = len(encoder.encode(text, disallowed_special=()))
 
             estimated_tokens = int(base_tokens * SAFETY_MARGIN) if apply_margin else base_tokens
 

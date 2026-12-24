@@ -7,6 +7,7 @@ from flask import Blueprint, request, jsonify, current_app
 from src.api.services.path_validator import PathValidator
 from src.utils.security import SecureFileHandler, rate_limiter, get_client_ip, SecurityError
 from src.utils.language_detector import LanguageDetector
+from src.utils.text_decoding import UnknownTextEncodingError, find_source_encoding
 
 
 def create_security_blueprint(output_dir):
@@ -138,6 +139,15 @@ def create_security_blueprint(output_dir):
                     f"Language detected: {detected_language} "
                     f"(confidence: {confidence:.2f}) for {file.filename}"
                 )
+
+            # An old text file: the page tells which encoding was assumed
+            if file_type in ('txt', 'md', 'srt'):
+                try:
+                    source_encoding = find_source_encoding(file_data)
+                except UnknownTextEncodingError:  # not a text format after all
+                    source_encoding = None
+                if source_encoding is not None:
+                    response_data["source_encoding"] = source_encoding.as_dict()
 
             # Add warnings if any
             if validation_result.warnings:

@@ -91,7 +91,12 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
 
     @bp.route('/api/translate', methods=['POST'])
     def start_translation_request():
-        """Start a new translation job"""
+        """Start a new translation job.
+
+        With ``skip_if_submitted`` (sent by the web queue), a queue entry that
+        already has a job gets that job back (``already_submitted``) instead of
+        a second, billed run: every open tab may submit the next file.
+        """
         data = request.get_json(silent=True)
         try:
             job = JobConfig.from_web_request(data, output_dir=output_dir, uploads_dir=uploads_dir)
@@ -102,8 +107,23 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         # The registry holds the persisted (secret-free) form; the worker gets
         # the JobConfig, whose credentials only live in memory.
         config = job.to_persisted()
-        state_manager.create_translation(translation_id, config)
-        start_translation_job(translation_id, job)
+        if data.get('skip_if_submitted') is True:
+            existing_id = state_manager.create_translation_once(translation_id, config)
+            if existing_id is not None:
+                return jsonify({
+                    "translation_id": existing_id,
+                    "message": "This queue entry was already submitted.",
+                    "already_submitted": True,
+                })
+            try:
+                start_translation_job(translation_id, job)
+            except Exception:
+                # Nothing runs: the entry must stay free for another try.
+                state_manager.discard_translation(translation_id)
+                raise
+        else:
+            state_manager.create_translation(translation_id, config)
+            start_translation_job(translation_id, job)
 
         return jsonify({
             "translation_id": translation_id,
@@ -142,7 +162,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
 
     @bp.route('/api/translation/<translation_id>', methods=['GET'])
     def get_translation_job_status(translation_id):
-        """Get status of a translation job"""
+        """Get status of a translation job (``?logs=0`` leaves out ``logs``)"""
         job_data = state_manager.get_translation(translation_id)
         if not job_data:
             return jsonify({"error": "Translation not found"}), 404
@@ -160,7 +180,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         else:
             elapsed = stats.get('elapsed_time', time.time() - stats.get('start_time', time.time()))
 
-        return jsonify({
+        response = {
             "translation_id": translation_id,
             "status": job_data.get('status'),
             "progress": job_data.get('progress'),
@@ -174,12 +194,15 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
                 'start_time': stats.get('start_time'),
                 'elapsed_time': elapsed
             },
-            "logs": job_data.get('logs', [])[-100:],
             "result_preview": "[Preview functionality removed. Download file to view content.]" if job_data.get('status') in ['completed', 'interrupted', 'partial'] else None,
             "error": job_data.get('error'),
+            "error_code": job_data.get('error_code'),
             "config": _strip_api_keys(dict(job_data['config'])) if job_data.get('config') else None,
             "output_filepath": job_data.get('output_filepath')
-        })
+        }
+        if request.args.get('logs') != '0':
+            response["logs"] = job_data.get('logs', [])[-100:]
+        return jsonify(response)
 
     @bp.route('/api/translation/<translation_id>/interrupt', methods=['POST'])
     def interrupt_translation_job(translation_id):
@@ -280,6 +303,13 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
             return jsonify({"error": "Failed to clear history"}), 500
         return jsonify({"deleted": deleted}), 200
 
+    def _already_running():
+        return jsonify({
+            "error": "Cannot resume: this translation is already running",
+            "message": "A worker is already processing this translation "
+                       "(possibly waiting to auto-resume after a rate limit).",
+        }), 409
+
     @bp.route('/api/resume/<translation_id>', methods=['POST'])
     def resume_translation_job_endpoint(translation_id):
         """Resume a paused or interrupted translation job.
@@ -291,11 +321,7 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         """
         claim = getattr(state_manager, 'try_claim_worker', None)
         if claim is not None and not claim(translation_id):
-            return jsonify({
-                "error": "Cannot resume: this translation is already running",
-                "message": "A worker is already processing this translation "
-                           "(possibly waiting to auto-resume after a rate limit).",
-            }), 409
+            return _already_running()
 
         outcome = {'started': False}
         try:
@@ -371,7 +397,11 @@ def create_translation_blueprint(state_manager, start_translation_job, output_di
         except JobConfigError as e:
             return _config_error_response(e)
 
-        state_manager.checkpoint_manager.mark_running(translation_id)
+        if not state_manager.checkpoint_manager.claim_job(translation_id):
+            return _already_running()
+        # 'paused' tells the page that no worker holds the job: leave it before
+        # the worker thread gets to set 'running'.
+        state_manager.set_translation_field(translation_id, 'status', 'queued')
         start_translation_job(translation_id, job, is_resume=True)
         outcome['started'] = True
 

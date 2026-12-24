@@ -106,7 +106,6 @@ services:
       # EPUB token alignment fallback
       # -----------------------------------------------------------------------
       - EPUB_TOKEN_ALIGNMENT_ENABLED=true
-      - EPUB_TOKEN_ALIGNMENT_METHOD=proportional
 
       # -----------------------------------------------------------------------
       # SRT subtitles

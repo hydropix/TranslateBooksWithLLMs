@@ -174,6 +174,46 @@ async def test_interruption_persists_prefix(patched_llm):
     assert out[2] == PARAGRAPHS[2]
 
 
+async def _cancel_at_call(monkeypatch, hook, ordinal, answer, **overrides):
+    """Run the pipeline and cancel it (Ctrl+C) during LLM call ``ordinal``."""
+    reached, calls = asyncio.Event(), []
+
+    async def fake_request(*, main_content, **kwargs):
+        calls.append(main_content)
+        if len(calls) - 1 == ordinal:
+            reached.set()
+            await asyncio.Event().wait()
+        return answer(len(calls) - 1, main_content)
+
+    monkeypatch.setattr(plain_pipeline, "generate_translation_request", fake_request)
+    monkeypatch.setattr(plain_pipeline, "clean_translated_text", lambda s, **kw: s)
+    task = asyncio.ensure_future(_translate(checkpoint_hook=hook, **overrides))
+    await asyncio.wait_for(reached.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_persists_every_finished_segment(monkeypatch):
+    hook = _HookRecorder()
+    await _cancel_at_call(monkeypatch, hook, 7, lambda i, text: f"T::{text}")
+    assert hook.last['next_index'] == 7
+    assert hook.last['prefix'] == [f"T::{p}" for p in PARAGRAPHS[:7]]
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_during_a_repair_does_not_keep_the_unrepaired_segment(monkeypatch):
+    hook = _HookRecorder()
+    # Segment 1 comes back with its paragraphs merged; its repair is call 2.
+    calls = await _cancel_at_call(
+        monkeypatch, hook, 2,
+        lambda i, text: text if i == 0 else text.replace("\n\n", " "), max_tokens_per_chunk=60)
+    assert calls[1].split()[:3] == calls[2].split()[:3], "call 2 must repair segment 1"
+    assert hook.last['next_index'] == 1
+
+
 # ---------------------------------------------------------------------------
 # 4. Resume skips completed segments
 # ---------------------------------------------------------------------------

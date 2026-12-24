@@ -14,6 +14,8 @@ import re
 import zipfile
 from typing import Literal, Optional, Tuple
 
+from src.utils.text_decoding import UnknownTextEncodingError, decode_text
+
 FileType = Literal["txt", "md", "epub", "srt", "pgn", "docx", "pdf", "fb2"]
 
 # Known text file extensions that should be treated as plain text
@@ -232,8 +234,6 @@ def _read_text_file_safe(file_path: str, max_bytes: int = 8192) -> Optional[str]
     Returns:
         File content as string or None if not readable as text
     """
-    encodings = ['utf-8', 'utf-8-sig', 'latin-1', 'cp1252', 'iso-8859-1']
-
     # Read raw bytes first
     try:
         with open(file_path, 'rb') as f:
@@ -255,14 +255,13 @@ def _read_text_file_safe(file_path: str, max_bytes: int = 8192) -> Optional[str]
         except Exception:
             pass
 
-    # Try encodings in order
-    for encoding in encodings:
-        try:
-            return raw_content.decode(encoding)
-        except (UnicodeDecodeError, LookupError):
-            continue
-
-    return None
+    # Whole lines only: the limit may fall inside a character.
+    if len(raw_content) == max_bytes and b'\n' in raw_content:
+        raw_content = raw_content[:raw_content.rfind(b'\n') + 1]
+    try:
+        return decode_text(raw_content)
+    except UnknownTextEncodingError:
+        return None
 
 
 def _is_srt_format(content: str) -> bool:

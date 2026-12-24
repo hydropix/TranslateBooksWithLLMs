@@ -111,7 +111,7 @@ Without it, the `openai` and `nim` providers use their own endpoint below, read 
 
 ### Exit Code and Resume
 
-The command exits with `0` only when every unit was translated and the output was written; a partial, failed, interrupted or rate-limited run exits with `1`. A run in which not a single unit could be translated (for example, every request to the model failed) is a failure, not a partial result, even though an output file holding the source text is written. A rate limit pauses the job and keeps its checkpoint; so do a partial run and a run that translated nothing, and the last line printed gives the command to continue it:
+The command exits with `0` only when every unit was translated and the output was written; a partial, failed, interrupted or rate-limited run exits with `1`. A run in which not a single unit could be translated (for example, every request to the model failed) is a failure, not a partial result, even though an output file holding the source text is written. A rate limit pauses the job and keeps its checkpoint; so do a partial run and a run that translated nothing, and the last line printed gives the command to continue it. The same command is printed when the job starts, and again if you stop it with Ctrl+C:
 
 ```bash
 python translate.py --resume cli_1a2b3c4d
@@ -120,6 +120,10 @@ python translate.py --resume cli_1a2b3c4d
 With `--strict`, a job also stops, with exit code `2`, as soon as the reasoning effort you set in `REASONING_EFFORT` turns out not to apply: the provider rejects it, OpenRouter does not list it for the model, or the OpenRouter catalog cannot be read. The message names the model and the level. Work already done is kept: change or clear `REASONING_EFFORT` (or drop `--strict`) and run the `--resume` command that is printed. If the job stops during `--auto-glossary` or `--auto-style`, nothing has been translated yet and no resume command is printed: run the original command again. Without `--strict`, the job continues and the ⚠️ warning says the level is not applied. The "off" value TBL sends by itself and `temperature` never stop a job.
 
 `--resume` re-enters the phase that was running (a job paused during its `--refine` pass resumes the refinement, not the translation). API keys are never stored with the checkpoint: pass them again or keep them in `.env`.
+
+Options typed next to `--resume` apply to the remaining work when they can change during a job: `-m`, `--provider`, `--api_endpoint`, `--openai_api_endpoint`, `--nim_api_endpoint`, `--parallel`, `--failure-report` and the API keys. Any other option (languages, output name, glossary, ...) is ignored with a ⚠️ warning, or rejected with exit code `2` under `--strict`, because the job keeps the settings it was started with.
+
+A job already running in another terminal or in the web interface cannot be resumed a second time.
 
 ---
 

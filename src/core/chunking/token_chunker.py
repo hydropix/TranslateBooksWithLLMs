@@ -8,9 +8,7 @@ import logging
 import math
 import re
 import threading
-from typing import List, Dict, Optional
-
-from src.config import SENTENCE_TERMINATORS
+from typing import List, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +22,20 @@ _encoder_lock = threading.Lock()
 _DENSE_SCRIPT_RE = re.compile(
     r'[　-ヿ㐀-䶿一-鿿가-힣'
     r'ᄀ-ᇿ豈-﫿＀-￯]'
+)
+
+
+# What may close a sentence after its terminator: quotes, brackets and the
+# </i> / </em> markers of the plain-text pipeline.
+_CLOSERS = r'(?:["\'”’»)\]」』）〉》】]|</\w+>)*'
+# Where a sentence ends, together with the whitespace after it. A Latin
+# terminator needs that whitespace, otherwise "3.14", "www.example.com" and
+# "..." would be cut; the one exception is a lowercase letter, a full stop and a
+# capital ("the end.Next"). Full-width terminators end a sentence by themselves.
+_SENTENCE_END_RE = re.compile(
+    rf'[。！？]+{_CLOSERS}\s*'
+    rf'|[.!?:]+{_CLOSERS}\s+'
+    r'|(?<=[a-zß-öø-ÿ])[.!?]+(?=[A-ZÀ-ÖØ-Þ])'
 )
 
 
@@ -76,7 +88,8 @@ def count_tokens(text: str) -> int:
     encoder = get_encoder()
     if encoder is None:
         return approximate_token_count(text)
-    return len(encoder.encode(text))
+    # A book may quote "<|endoftext|>": plain text here, not a control token.
+    return len(encoder.encode(text, disallowed_special=()))
 
 
 def _chunk(text: str, join_before: str) -> Dict[str, str]:
@@ -123,7 +136,7 @@ class TokenChunker:
             return 0
         if self.encoder is None:
             return approximate_token_count(text)
-        return len(self.encoder.encode(text))
+        return len(self.encoder.encode(text, disallowed_special=()))
 
     def split_into_paragraphs(self, text: str) -> List[str]:
         """
@@ -152,31 +165,37 @@ class TokenChunker:
         Returns:
             List of sentences
         """
-        # Create regex pattern from sentence terminators
-        sorted_terminators = sorted(list(SENTENCE_TERMINATORS), key=len, reverse=True)
-        escaped_terminators = [re.escape(t) for t in sorted_terminators]
-        pattern = '|'.join(escaped_terminators)
+        return [sentence for _, sentence in self._sentences_with_gaps(paragraph)]
 
-        sentences = []
-        last_end = 0
+    @staticmethod
+    def _sentences_with_gaps(paragraph: str) -> List[Tuple[str, str]]:
+        """
+        Split a paragraph into ``(gap, sentence)`` pairs.
 
-        for match in re.finditer(pattern, paragraph):
-            end = match.end()
-            sentence = paragraph[last_end:end].strip()
-            if sentence:
-                sentences.append(sentence)
-            last_end = end
+        ``gap`` is the whitespace that stood before the sentence, possibly none
+        (Chinese, Japanese), so joining every pair gives the paragraph back.
+        """
+        text = paragraph.strip()
+        pairs = []
+        gap, start = "", 0
+        for match in _SENTENCE_END_RE.finditer(text):
+            if match.end() == len(text):
+                break
+            sentence = text[start:match.end()].rstrip()
+            pairs.append((gap, sentence))
+            gap, start = text[start + len(sentence):match.end()], match.end()
+        if text[start:]:
+            pairs.append((gap, text[start:]))
+        return pairs
 
-        # Add remaining text if any
-        remaining = paragraph[last_end:].strip()
-        if remaining:
-            sentences.append(remaining)
-
-        # If no sentences found (no terminators), return the whole paragraph
-        if not sentences and paragraph.strip():
-            sentences = [paragraph.strip()]
-
-        return sentences
+    def split_oversized_paragraph(self, paragraph: str) -> List[str]:
+        """Cut one paragraph into sentence runs that fit max_tokens."""
+        pairs = self._sentences_with_gaps(paragraph)
+        if len(pairs) < 2:
+            return [paragraph]
+        chunks = self._chunk_units([sentence for _, sentence in pairs], " ",
+                                   [gap for gap, _ in pairs])
+        return [chunk["text"] for chunk in chunks]
 
     @staticmethod
     def split_paragraph_into_lines(paragraph: str) -> List[str]:
@@ -212,7 +231,8 @@ class TokenChunker:
             return lines[-1] if last else lines[0]
         return edge
 
-    def _chunk_units(self, units: List[str], separator: str = "\n\n") -> List[Dict[str, str]]:
+    def _chunk_units(self, units: List[str], separator: str = "\n\n",
+                     gaps: Optional[List[str]] = None) -> List[Dict[str, str]]:
         """
         Chunk a list of text units (paragraphs or sentences) into appropriately sized chunks.
 
@@ -224,6 +244,8 @@ class TokenChunker:
         Args:
             units: List of text units to chunk
             separator: Separator to use when joining units
+            gaps: The text that stood before each unit in the source, when it
+                is not always `separator` (sentences)
 
         Returns:
             List of {"text", "join_before"} dictionaries
@@ -232,11 +254,15 @@ class TokenChunker:
         # with adjacent content rather than saved separately
         min_chunk_tokens = int(self.max_tokens * 0.25)  # 25% of max_tokens
 
+        def join(run: List[Tuple[str, str]]) -> str:
+            """The text of consecutive (gap, unit) pairs, without the first gap."""
+            return run[0][1] + "".join(gap + unit for gap, unit in run[1:])
+
         chunks = []
-        current_units = []
+        current_units: List[Tuple[str, str]] = []
         current_tokens = 0
 
-        for unit in units:
+        for gap, unit in zip(gaps or [separator] * len(units), units):
             unit_tokens = self.count_tokens(unit)
 
             # If single unit exceeds max, we need to handle it specially
@@ -250,7 +276,7 @@ class TokenChunker:
                     current_tokens = 0
                 elif current_units:
                     # Current chunk is big enough, save it
-                    chunks.append(_chunk(separator.join(current_units), separator))
+                    chunks.append(_chunk(join(current_units), current_units[0][0]))
                     current_units = []
                     current_tokens = 0
 
@@ -261,69 +287,68 @@ class TokenChunker:
                 # former and keeps the paragraph whole for the latter.
                 lines = self.split_paragraph_into_lines(unit)
                 if len(lines) > 1:
-                    sub_units, sub_separator = lines, "\n"
+                    sub_units, sub_separator, sub_gaps = lines, "\n", None
                 else:
-                    sub_units, sub_separator = self.split_paragraph_into_sentences(unit), " "
+                    pairs = self._sentences_with_gaps(unit)
+                    sub_units, sub_separator = [sentence for _, sentence in pairs], " "
+                    sub_gaps = [sub_gap for sub_gap, _ in pairs]
                 if len(sub_units) > 1:
-                    sentence_chunks = self._chunk_units(sub_units, separator=sub_separator)
+                    sentence_chunks = self._chunk_units(sub_units, sub_separator, sub_gaps)
 
                     # Prepend small prefix to first sentence chunk if exists
                     if prefix_units and sentence_chunks:
-                        prefix_text = separator.join(prefix_units)
-                        combined = prefix_text + separator + sentence_chunks[0]["text"]
+                        prefix_text = join(prefix_units)
+                        combined = prefix_text + gap + sentence_chunks[0]["text"]
 
                         # Count the actual merged text, including its paragraph boundary.
                         if self.count_tokens(combined) <= self.max_tokens:
                             sentence_chunks[0]["text"] = combined
+                            gap = prefix_units[0][0]
                         else:
                             # Prefix too big, save it separately
-                            chunks.append(_chunk(prefix_text, separator))
+                            chunks.append(_chunk(prefix_text, prefix_units[0][0]))
                     elif prefix_units:
                         # No sentence chunks but have prefix
-                        chunks.append(_chunk(separator.join(prefix_units), separator))
+                        chunks.append(_chunk(join(prefix_units), prefix_units[0][0]))
 
                     if sentence_chunks:
                         # The run starts a new paragraph relative to whatever
                         # preceded it; only chunks 2..n are continuations.
-                        sentence_chunks[0]["join_before"] = separator
+                        sentence_chunks[0]["join_before"] = gap
 
                     chunks.extend(sentence_chunks)
                 else:
                     # Can't split further, prepend prefix if any
-                    if prefix_units:
-                        chunks.append(
-                            _chunk(separator.join(prefix_units) + separator + unit, separator)
-                        )
-                    else:
-                        chunks.append(_chunk(unit, separator))
+                    run = prefix_units + [(gap, unit)]
+                    chunks.append(_chunk(join(run), run[0][0]))
                 continue
 
             # Check if adding this unit would exceed limits
             potential_tokens = current_tokens + unit_tokens
             if current_units:
                 # Account for separator
-                potential_tokens += self.count_tokens(separator)
+                potential_tokens += self.count_tokens(gap)
 
             # If we're past soft limit, check if we should start a new chunk
             if current_tokens >= self.soft_limit and potential_tokens > self.max_tokens:
                 # Save current chunk and start new one
-                chunks.append(_chunk(separator.join(current_units), separator))
-                current_units = [unit]
+                chunks.append(_chunk(join(current_units), current_units[0][0]))
+                current_units = [(gap, unit)]
                 current_tokens = unit_tokens
             elif potential_tokens > self.max_tokens:
                 # Would exceed hard limit, start new chunk
                 if current_units:
-                    chunks.append(_chunk(separator.join(current_units), separator))
-                current_units = [unit]
+                    chunks.append(_chunk(join(current_units), current_units[0][0]))
+                current_units = [(gap, unit)]
                 current_tokens = unit_tokens
             else:
                 # Add to current chunk
-                current_units.append(unit)
+                current_units.append((gap, unit))
                 current_tokens = potential_tokens
 
         # Don't forget the last chunk
         if current_units:
-            chunks.append(_chunk(separator.join(current_units), separator))
+            chunks.append(_chunk(join(current_units), current_units[0][0]))
 
         return chunks
 

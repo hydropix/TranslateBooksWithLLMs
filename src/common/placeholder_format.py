@@ -35,7 +35,7 @@ class PlaceholderFormat:
     """
 
     def __init__(self, prefix: str, suffix: str, pattern: str):
-        """
+        r"""
         Initialize placeholder format.
 
         Args:

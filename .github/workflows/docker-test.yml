@@ -24,7 +24,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     # Docker Hub is sometimes unreachable from GitHub runners (auth.docker.io
     # timeouts). Pull Docker Hub images through Google's mirror instead; the

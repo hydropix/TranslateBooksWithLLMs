@@ -11,7 +11,7 @@ opening a Pull Request that adds your translations to the split layout.
 - `benchmark/data/judgments/claude-opus-4-7-rubric-v2-poe.json` — single
   canonical judgment file under rubric v2
 
-A GitHub Action validates every PR against both schemas. On merge, the wiki
+A GitHub Action checks the format of the files each PR adds or changes. On merge, the wiki
 is regenerated automatically.
 
 ---
@@ -24,7 +24,7 @@ Prereq: a working Python 3.11-3.14 env with this repo installed
 Run the CLI with `--no-evaluate` — under v2, **scoring is centralized**:
 
 ```bash
-# Cloud (replayable in CI):
+# Cloud:
 python -m benchmark.cli run \
   --provider openrouter \
   --openrouter-key $OPENROUTER_API_KEY \
@@ -94,12 +94,15 @@ git commit -s -m "benchmark: add <model-id> (judge: Opus 4.7 rubric v2)"
 gh pr create --title "Benchmark: add <model-id>"
 ```
 
-The validation workflow runs:
+The validation workflow checks the files you added or changed against their
+JSON schema. It does not run any model. To run the same check locally
+(`pip install jsonschema` first):
 
-1. JSON schema validation on both files.
-2. For cloud-provider models, optional re-translation replay (sample
-   ~10%) to detect drift.
-3. Markdown report posted to the PR.
+```bash
+python scripts/validate_submission.py \
+  benchmark/data/translations/<model-slug>.json \
+  benchmark/data/judgments/claude-opus-4-7-rubric-v2-poe.json
+```
 
 Address any issues by force-pushing a corrected commit.
 
@@ -206,7 +209,7 @@ record both names. Scores are taken from the canonical judge — same input
 hash → same score.
 
 **Can I submit a private/local model?**
-Yes. It will be marked `self-reported` (no CI replay). The judge can still
+Yes. It will be marked `self-reported`. The judge can still
 score it from the translation text alone.
 
 **My model produced bad translations — can I re-run them?**

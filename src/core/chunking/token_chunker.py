@@ -298,14 +298,11 @@ class TokenChunker:
                     # Prepend small prefix to first sentence chunk if exists
                     if prefix_units and sentence_chunks:
                         prefix_text = join(prefix_units)
-                        prefix_tokens = self.count_tokens(prefix_text)
-                        first_chunk_tokens = self.count_tokens(sentence_chunks[0]["text"])
+                        combined = prefix_text + gap + sentence_chunks[0]["text"]
 
-                        # Only merge if combined size is reasonable
-                        if prefix_tokens + first_chunk_tokens <= self.max_tokens:
-                            sentence_chunks[0]["text"] = (
-                                prefix_text + gap + sentence_chunks[0]["text"]
-                            )
+                        # Count the actual merged text, including its paragraph boundary.
+                        if self.count_tokens(combined) <= self.max_tokens:
+                            sentence_chunks[0]["text"] = combined
                             gap = prefix_units[0][0]
                         else:
                             # Prefix too big, save it separately

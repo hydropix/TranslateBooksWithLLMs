@@ -174,61 +174,10 @@ jobs:
         echo "- TranslateBook-macOS-${{ matrix.artifact_suffix }}.zip (executable + README)" >> $GITHUB_STEP_SUMMARY
         echo "- TranslateBook (standalone)" >> $GITHUB_STEP_SUMMARY
 
-  create-release:
-    needs: build-macos
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-
-    steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v4
-      with:
-        pattern: TranslateBook-macOS-*
-        merge-multiple: false
-
-    - name: List downloaded files
-      run: |
-        ls -la
-        find . -name "*.zip" -type f
-
-    - name: Create Release
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          TranslateBook-macOS-Intel/TranslateBook-macOS-Intel.zip
-          TranslateBook-macOS-AppleSilicon/TranslateBook-macOS-AppleSilicon.zip
-        body: |
-          ## macOS Executable Release
-
-          ### Downloads
-          - **TranslateBook-macOS-AppleSilicon.zip** - For Apple Silicon Macs (M1/M2/M3/M4)
-          - **TranslateBook-macOS-Intel.zip** - For Intel-based Macs
-
-          ### Installation
-          1. Download the appropriate version for your Mac
-          2. Extract the zip file
-          3. Install [Ollama](https://ollama.ai) (required for local LLM)
-          4. Open Terminal and run `./TranslateBook`
-          5. Open http://localhost:5000 in your browser
-
-          ### First Launch - Security Authorization
-          macOS will block the app on first launch:
-          1. Double-click TranslateBook - macOS shows a warning
-          2. Open **System Settings > Privacy & Security**
-          3. Click **"Open Anyway"** next to the TranslateBook message
-
-          This only needs to be done once.
-
-          ### What's Included
-          - Single-file macOS executable (no Python installation required)
-          - Auto-generated configuration on first run
-          - Support for .txt, .epub, .srt translation
-
-          ### System Requirements
-          - macOS 11+ (Big Sur or later)
-          - Ollama installed for local LLM support
-          - Or API keys for cloud providers (OpenAI, Gemini, OpenRouter)
-        draft: false
-        prerelease: false
+    # Adds the file to the release without touching its title or notes.
+    - name: Publish to the release (on tag)
+      if: startsWith(github.ref, 'refs/tags/v')
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: python scripts/publish_release_asset.py "${{ github.ref_name }}" TranslateBook-macOS-${{ matrix.artifact_suffix }}.zip

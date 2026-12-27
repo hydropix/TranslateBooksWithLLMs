@@ -21,8 +21,9 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from src.config import OPENROUTER_DISABLE_THINKING
 
-from ..base import LLMRequest
+from ..base import LLMRequest, LLMResponse
 from ..catalog import CatalogCache
+from ..exceptions import ModelRejectedError, ProviderError
 from ..policy import RetryPolicy
 from .openai_chat import OpenAIChatProvider
 
@@ -250,6 +251,34 @@ class OpenRouterProvider(OpenAIChatProvider):
         return dict(override)
 
     # ------------------------------------------------- chat-completions hooks
+    async def _send(self, request: LLMRequest) -> LLMResponse:
+        try:
+            return await super()._send(request)
+        except ProviderError as error:
+            # A missing catalog entry is inconclusive (presets, stale cache).
+            # Only the completion endpoint can rule out the model for the job.
+            if not self._rejects_model(error, request.model):
+                raise
+            raise ModelRejectedError(
+                f"Model '{request.model}' is not available on OpenRouter. "
+                "Select another model or check DEFAULT_MODEL / OPENROUTER_MODEL.",
+                provider=self.provider_name,
+            ) from None
+
+    @staticmethod
+    def _rejects_model(error: ProviderError, model: str) -> bool:
+        if error.status_code not in (400, 404):
+            return False
+        message = error.message.strip().lower().rstrip(".")
+        return (
+            (error.error_code or "").lower() in ("model_not_found", "invalid_model_id")
+            or "not a valid model id" in message
+            or message in ("model not found", "model does not exist")
+            or message == f"model '{model.lower()}' does not exist"
+            # Other 404s name routing constraints, e.g. a data policy.
+            or message == f"no endpoints found for {model.lower()}"
+        )
+
     def _headers(self, request: LLMRequest) -> Dict[str, str]:
         headers = super()._headers(request)
         headers["HTTP-Referer"] = "https://github.com/hydropix/TranslateBookWithLLM"

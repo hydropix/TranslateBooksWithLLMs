@@ -211,7 +211,9 @@ class JobRunner:
 
     async def run(self) -> JobResult:
         from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
-        from src.core.llm.exceptions import RateLimitError, ReasoningEffortRejectedError
+        from src.core.llm.exceptions import (
+            ModelRejectedError, RateLimitError, ReasoningEffortRejectedError,
+        )
         from src.core.llm.policy import (
             begin_job_retry_policy, end_job_retry_policy, strict_reasoning_effort,
         )
@@ -231,7 +233,7 @@ class JobRunner:
                 try:
                     result = await self._execute()
                     return await self._finalize(result)
-                except ReasoningEffortRejectedError:
+                except ModelRejectedError:
                     raise
                 except RateLimitError as e:
                     if await self._should_auto_resume(e):

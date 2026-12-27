@@ -10,14 +10,18 @@ list, and a resumed run with a working provider completes it.
 
 import asyncio
 
+import httpx
 import pytest
 
+from src import config
 from src.core.job import JobConfig, JobStatus
 from src.core.job.result import JobResult
 from src.core.job.runner import JobRunner, JobSinks
 from src.core.job.verdict import classify_completion
 from src.core.llm.exceptions import ProviderError
+from src.core.llm.policy import RetryPolicy
 from src.core.llm.provider_config import ProviderConfig
+from src.core.llm.providers.openrouter import OpenRouterProvider
 from src.persistence.checkpoint_manager import CheckpointManager
 from tests.characterization import fake_llm, fixtures
 
@@ -155,3 +159,73 @@ def test_provider_failing_every_request_fails_the_job_and_resume_completes_it(
                                     is_resume=True).run())
     assert resumed.status is JobStatus.COMPLETED, (resumed.status, resumed.error)
     assert manager.get_job(tid)['status'] == 'completed'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options,status,message", [
+    ({"plain_text_mode": True}, 400, "vendor/gone is not a valid model ID"),
+    ({}, 404, "No endpoints found for vendor/gone."),
+    ({"glossary_auto": True}, 400, "vendor/gone is not a valid model ID"),
+])
+async def test_openrouter_rejected_model_stops_before_writing_epub(
+        sampler_epub_path, tmp_path, monkeypatch, options, status, message):
+    """An unusable model cannot translate any later chunk either (#409)."""
+    monkeypatch.chdir(tmp_path)
+    manager = CheckpointManager(db_path=str(tmp_path / "jobs.db"))
+    job = _job("epub", sampler_epub_path, tmp_path)
+    job = job.with_changes(
+        provider=job.provider.with_changes(provider="openrouter", model="vendor/gone"),
+        prompt_options=options,
+    )
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(status, json={"error": {"message": message}})
+
+    async def get_client(self):
+        return client
+
+    # Do not let an optional catalog lookup preempt the completion request.
+    monkeypatch.setattr(config, "REASONING_EFFORT", None)
+    monkeypatch.setattr(config, "OPENROUTER_DISABLE_THINKING", False)
+    monkeypatch.setattr(OpenRouterProvider, "_get_client", get_client)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        result = await JobRunner(job, translation_id="gone", checkpoint_manager=manager,
+                                 sinks=_Sinks()).run()
+
+    assert result.status is JobStatus.FAILED
+    assert len(requests) == 1
+    assert not (tmp_path / "out.epub").exists()
+    assert "vendor/gone" in result.error and "OpenRouter" in result.error
+    assert "Rate limited" not in result.error and message not in result.error
+    if options.get("glossary_auto"):
+        assert manager.get_job("gone") is None  # preparation precedes checkpoint creation
+    else:
+        assert manager.get_job("gone")["status"] == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,message,attempts", [
+    (400, "Bad request", 1),
+    (404, "No endpoints found matching your data policy.", 1),
+    (404, "No endpoints found for vendor/model that support tool use.", 1),
+    (404, "Not found", 1),
+    (503, "Model not found", 2),
+])
+async def test_openrouter_other_errors_keep_their_retry_policy(monkeypatch, status, message, attempts):
+    monkeypatch.setattr(config, "REASONING_EFFORT", None)
+    provider = OpenRouterProvider(
+        api_key=[], model="vendor/model", disable_thinking=False,
+        retry_policy=RetryPolicy(max_attempts=2, base_delay=0),
+    )
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(status, json={"error": {"message": message}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        provider._client = client
+        assert await provider.generate("Translate this.") is None
+    assert len(calls) == attempts

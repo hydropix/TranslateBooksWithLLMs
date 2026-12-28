@@ -14,6 +14,7 @@ import { ApiKeyUtils } from '../utils/api-key-utils.js';
 import { StatusManager } from '../utils/status-manager.js';
 import { ProgressManager } from './progress-manager.js';
 import { renderTranslationTitle } from './progress-title.js';
+import { BatchIssues } from './batch-issues.js';
 import { FileUpload, generateOutputFilename } from '../files/file-upload.js';
 import { TranslationTracker } from './translation-tracker.js';
 import { PreflightModal } from '../ui/preflight-modal.js';
@@ -287,10 +288,7 @@ export const BatchController = {
         }
 
         MessageLogger.clearAlerts();
-        // Files that could not even be submitted in this batch. Their error
-        // message must stay on screen instead of being replaced by the
-        // success "batch completed" banner.
-        this._startFailures = 0;
+        BatchIssues.clear();
         MessageLogger.addLog(t('translation:batch_started_log', { count: queuedFilesCount }));
         MessageLogger.showMessage(t('translation:batch_initiated', { count: queuedFilesCount }), 'info');
 
@@ -317,6 +315,29 @@ export const BatchController = {
     },
 
     /**
+     * Announce the end of the batch. When a file failed or came out incomplete,
+     * its own message stays on screen instead of the success banner.
+     * @private
+     */
+    _announceEnd() {
+        const issues = BatchIssues.list();
+        BatchIssues.clear();
+        MessageLogger.addLog(t('translation:batch_completed_log'));
+        if (issues.length === 0) {
+            MessageLogger.showMessage(t('translation:batch_completed'), 'success');
+            DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_title'));
+            return;
+        }
+        const lines = issues.map(issue => issue.message);
+        if (issues.length > 1) {
+            lines.unshift(t('translation:batch_completed_with_issues', { count: issues.length }));
+        }
+        MessageLogger.showMessage(lines.join('\n'),
+            issues.some(issue => issue.type === 'error') ? 'error' : 'info');
+        DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_with_issues_title'));
+    },
+
+    /**
      * Process next file in queue
      */
     async processNextFileInQueue() {
@@ -328,12 +349,7 @@ export const BatchController = {
 
         if (!fileToTranslate) {
             this._leaveBatch();
-            if (!this._startFailures) {
-                MessageLogger.showMessage(t('translation:batch_completed'), 'success');
-            }
-            this._startFailures = 0;
-            MessageLogger.addLog(t('translation:batch_completed_log'));
-            DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_title'));
+            this._announceEnd();
             return;
         }
 
@@ -369,9 +385,10 @@ export const BatchController = {
         // Validate file path
         if (!fileToTranslate.filePath && !fileToTranslate.content) {
             MessageLogger.addLog(t('translation:critical_no_path_log', { name: fileToTranslate.name }));
-            MessageLogger.showMessage(t('translation:critical_no_path_msg', { name: fileToTranslate.name }), 'error');
+            const pathError = t('translation:critical_no_path_msg', { name: fileToTranslate.name });
+            MessageLogger.showMessage(pathError, 'error');
             updateFileStatusInList(fileToTranslate.name, 'Path Error');
-            this._startFailures = (this._startFailures || 0) + 1;
+            BatchIssues.add(fileToTranslate.name, pathError, 'error');
             StateManager.setState('translation.currentJob', null);
             this.processNextFileInQueue();
             return;
@@ -423,9 +440,10 @@ export const BatchController = {
         } catch (error) {
             const errorText = describeApiError(error);
             MessageLogger.addLog(t('translation:init_error_log', { name: fileToTranslate.name, error: errorText }));
-            MessageLogger.showMessage(t('translation:init_error_msg', { name: fileToTranslate.name, error: errorText }), 'error');
+            const startError = t('translation:init_error_msg', { name: fileToTranslate.name, error: errorText });
+            MessageLogger.showMessage(startError, 'error');
             updateFileStatusInList(fileToTranslate.name, 'Initiation Error');
-            this._startFailures = (this._startFailures || 0) + 1;
+            BatchIssues.add(fileToTranslate.name, startError, 'error');
             StateManager.setState('translation.currentJob', null);
             this.processNextFileInQueue();
         }

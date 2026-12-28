@@ -13,6 +13,7 @@ import { StatusManager } from '../utils/status-manager.js';
 import { FileUpload, getFileStatusLabel } from '../files/file-upload.js';
 import { ProgressManager } from './progress-manager.js';
 import { renderTranslationTitle } from './progress-title.js';
+import { BatchIssues } from './batch-issues.js';
 import { buildTerminalPayload } from './job-status.js';
 import { LifecycleManager } from '../utils/lifecycle-manager.js';
 import { t } from '../i18n/i18n.js';
@@ -907,6 +908,7 @@ export const TranslationTracker = {
         StateManager.setState('translation.currentJob', null);
 
         if (resultData.status === 'completed') {
+            BatchIssues.resolve(currentJob.translationId);
             this.advanceQueueAfter(currentJob.translationId);
         } else if (resultData.status === 'interrupted') {
             // The user stopped the queue: only Start launches it again.
@@ -918,6 +920,7 @@ export const TranslationTracker = {
                 ? 'translation:batch_paused_access_log' : 'translation:batch_paused_log'));
             this.resetUIToIdle();
         } else {
+            BatchIssues.add(currentJob.translationId, statusMessage, messageType);
             this.advanceQueueAfter(currentJob.translationId);
         }
     },

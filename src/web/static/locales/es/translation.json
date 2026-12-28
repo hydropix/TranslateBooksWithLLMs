@@ -46,6 +46,8 @@
   "batch_completed": "✅ ¡Lote de traducción completado para todos los archivos!",
   "batch_completed_log": "🏁 Todos los archivos del lote han sido procesados.",
   "batch_completed_title": "📊 Lote completado",
+  "batch_completed_with_issues": "⚠️ {{count}} archivos con error o incompletos:",
+  "batch_completed_with_issues_title": "⚠️ Lote terminado con problemas",
   "batch_nothing_to_start": "No se puede iniciar ningún archivo de la lista. Quita los archivos con error y vuelve a añadirlos.",
   "batch_started_log": "🚀 Lote de traducción iniciado para {{count}} archivo(s).",
   "batch_initiated": "Lote de {{count}} archivo(s) iniciado.",

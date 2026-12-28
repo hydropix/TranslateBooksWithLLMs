@@ -46,6 +46,8 @@
   "batch_completed": "✅ Batch translation completed for all files!",
   "batch_completed_log": "🏁 All files in the batch have been processed.",
   "batch_completed_title": "📊 Batch Completed",
+  "batch_completed_with_issues": "⚠️ {{count}} files failed or are incomplete:",
+  "batch_completed_with_issues_title": "⚠️ Batch finished with problems",
   "batch_nothing_to_start": "No file in the list can be started. Remove the files in error and add them again.",
   "batch_started_log": "🚀 Batch translation started for {{count}} file(s).",
   "batch_initiated": "Batch of {{count}} file(s) initiated.",

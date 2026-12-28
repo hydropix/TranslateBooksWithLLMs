@@ -46,6 +46,8 @@
   "batch_completed": "✅ 所有文件的批量翻译已完成！",
   "batch_completed_log": "🏁 批量中的所有文件均已处理完毕。",
   "batch_completed_title": "📊 批量已完成",
+  "batch_completed_with_issues": "⚠️ {{count}} 个文件失败或未完成：",
+  "batch_completed_with_issues_title": "⚠️ 批量已结束，但存在问题",
   "batch_nothing_to_start": "列表中没有可以开始的文件。请移除出错的文件后重新添加。",
   "batch_started_log": "🚀 批量翻译已启动，共 {{count}} 个文件。",
   "batch_initiated": "已启动 {{count}} 个文件的批量任务。",

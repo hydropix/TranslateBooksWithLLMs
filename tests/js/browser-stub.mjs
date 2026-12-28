@@ -37,7 +37,14 @@ class FakeElement {
 }
 
 const elements = new Map();
-const store = new Map();
+const fakeStorage = () => {
+    const store = new Map();
+    return {
+        getItem: key => store.get(key) ?? null,
+        setItem: (key, value) => store.set(key, String(value)),
+        removeItem: key => store.delete(key),
+    };
+};
 
 globalThis.document = {
     body: new FakeElement('body'),
@@ -52,11 +59,8 @@ globalThis.document = {
     querySelectorAll: () => [],
     addEventListener() {},
 };
-globalThis.localStorage = {
-    getItem: key => store.get(key) ?? null,
-    setItem: (key, value) => store.set(key, String(value)),
-    removeItem: key => store.delete(key),
-};
+globalThis.localStorage = fakeStorage();
+globalThis.sessionStorage = fakeStorage();
 globalThis.window = Object.assign(new EventTarget(), {
     location: { origin: 'http://localhost:5000', hostname: 'localhost', search: '' },
     localStorage: globalThis.localStorage,

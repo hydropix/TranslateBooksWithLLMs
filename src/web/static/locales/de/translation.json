@@ -46,6 +46,8 @@
   "batch_completed": "✅ Stapelübersetzung für alle Dateien abgeschlossen!",
   "batch_completed_log": "🏁 Alle Dateien im Stapel wurden verarbeitet.",
   "batch_completed_title": "📊 Stapel abgeschlossen",
+  "batch_completed_with_issues": "⚠️ {{count}} Dateien fehlgeschlagen oder unvollständig:",
+  "batch_completed_with_issues_title": "⚠️ Stapel mit Problemen beendet",
   "batch_nothing_to_start": "Keine Datei in der Liste kann gestartet werden. Entfernen Sie die fehlerhaften Dateien und fügen Sie sie erneut hinzu.",
   "batch_started_log": "🚀 Stapelübersetzung für {{count}} Datei(en) gestartet.",
   "batch_initiated": "Stapel von {{count}} Datei(en) gestartet.",

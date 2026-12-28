@@ -56,6 +56,17 @@ def test_cleanup_keeps_freshly_created_folders(manager):
     assert fresh.exists()
 
 
+def test_cleanup_keeps_uploads_still_waiting_in_a_browser_queue(manager):
+    waiting = manager.uploads_dir / '0123456789abcdef_waiting.txt'
+    stale = manager.uploads_dir / '0123456789abcdef_stale.txt'
+    for path, age in ((waiting, OLD),
+                      (stale, time.time() - 2 * CheckpointManager.QUEUED_UPLOAD_GRACE_SECONDS)):
+        path.write_text('x', encoding='utf-8')
+        os.utime(path, (age, age))
+    assert manager.cleanup_orphan_uploads() == 1
+    assert waiting.exists() and not stale.exists()
+
+
 def test_is_process_alive():
     assert is_process_alive(os.getpid())
     assert not is_process_alive(None)

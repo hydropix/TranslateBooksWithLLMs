@@ -185,6 +185,37 @@ def parse_term_fix_request(raw, check_mode: bool = True):
     return {'rules_text': rules_text, 'mode': mode}, None
 
 
+def _cli_provider(args, provider_name: str, *, needs_llm: bool = True) -> ProviderConfig:
+    """The provider selected by ``translate.py``'s arguments, key included."""
+    cfg = _cfg()
+    model = args.model
+    if model == cfg.DEFAULT_MODEL:
+        model = {
+            'nim': cfg.NIM_MODEL, 'litellm': cfg.LITELLM_MODEL, 'mistral': cfg.MISTRAL_MODEL,
+            'deepseek': cfg.DEEPSEEK_MODEL, 'poe': cfg.POE_MODEL,
+            'openrouter': cfg.OPENROUTER_MODEL, 'gemini': cfg.GEMINI_MODEL,
+        }.get(provider_name) or model
+    # An explicit --api_endpoint always wins; otherwise openai/nim use their
+    # own endpoint (from .env, like the web UI) and the rest the Ollama one.
+    endpoint = (getattr(args, 'api_endpoint', None)
+                or getattr(args, f'{provider_name}_api_endpoint', None)
+                or cfg.API_ENDPOINT)
+    api_key = getattr(args, f'{provider_name}_api_key', None) if provider_name in KEY_PROVIDERS else None
+    if needs_llm:
+        if provider_name in KEY_PROVIDERS and key_required(provider_name, endpoint) \
+                and not api_key:
+            hint = {'poe': " Get your key at https://poe.com/api_key",
+                    'nim': " Get your key at https://build.nvidia.com/"}.get(provider_name, '')
+            raise JobConfigError(f"--{provider_name}_api_key is required when using "
+                                 f"{provider_name} provider.{hint}")
+        if provider_name == 'litellm' and model == cfg.DEFAULT_MODEL:
+            raise JobConfigError("litellm provider requires a provider-prefixed model. "
+                                 "Set LITELLM_MODEL in .env or pass -m, e.g. "
+                                 "-m anthropic/claude-sonnet-4-6")
+    return ProviderConfig(provider=provider_name, model=model, endpoint=endpoint,
+                          api_key=api_key or None)
+
+
 @dataclass(frozen=True)
 class JobConfig:
     """Everything one job needs. Immutable; derive variants with ``with_changes``.
@@ -283,6 +314,12 @@ class JobConfig:
     @property
     def output_dir(self) -> str:
         return os.path.dirname(self.output_path)
+
+    @property
+    def source_codec(self) -> Optional[str]:
+        """Codec guessed at job start for a text file that is not Unicode."""
+        found = (self.extras or {}).get('source_encoding')
+        return found.get('codec') if isinstance(found, Mapping) else None
 
     @property
     def is_refine_only(self) -> bool:
@@ -577,6 +614,48 @@ class JobConfig:
             failure_report=failure_report,
         )
 
+    def with_cli_overrides(self, args, typed) -> "JobConfig":
+        """This stored job with the options typed next to ``--resume``.
+
+        ``typed`` maps the destination of each typed option to its spelling:
+        the defaults ``args`` also holds must not replace the stored settings.
+        A resume may change the model, provider, endpoint, key and number of
+        parallel chunks, like in the web interface. The rest of a job is
+        settled when it starts, so any other option gives a notice.
+        """
+        name = self.llm_provider
+        provider = self.provider
+        if 'provider' in typed and normalize_provider(args.provider) != name:
+            name = normalize_provider(args.provider)
+            provider = _cli_provider(args, name).with_changes(context_window=provider.context_window)
+        else:
+            key = getattr(args, f'{name}_api_key', None) if name in KEY_PROVIDERS else None
+            changes = {
+                'model': args.model if 'model' in typed else None,
+                'endpoint': next((getattr(args, dest) for dest in ('api_endpoint', f'{name}_api_endpoint')
+                                  if dest in typed), None),
+                'api_key': key,
+            }
+            provider = provider.with_changes(**{k: v for k, v in changes.items() if v})
+        changes = {
+            'provider': provider,
+            # Turning the setting off after the job started still applies.
+            'auto_pause_on_rate_limit': (self.auto_pause_on_rate_limit
+                                         and _cfg().AUTO_PAUSE_ON_RATE_LIMIT),
+        }
+        if 'parallel' in typed:
+            changes['parallel_workers'] = args.parallel
+        if 'failure_report' in typed:
+            changes['failure_report'] = True
+        used = {'resume', 'strict', 'no_color', 'model', 'provider', 'parallel', 'failure_report',
+                'api_endpoint', f'{name}_api_endpoint', *(f'{p}_api_key' for p in KEY_PROVIDERS)}
+        ignored = [option for dest, option in typed.items() if dest not in used]
+        if ignored:
+            changes['notices'] = self.notices + (
+                f"⚠️ {', '.join(ignored)} ignored with --resume: the job keeps the settings "
+                f"it was started with.",)
+        return self.with_changes(**changes)
+
     # -- builders ----------------------------------------------------------
 
     @classmethod
@@ -677,14 +756,15 @@ class JobConfig:
                 context_window=context_window,
             ),
             context_window=context_window,
-            auto_adjust_context=True,
+            auto_adjust_context=cfg.AUTO_ADJUST_CONTEXT,
             min_chunk_size=5,
             # Snapshotted at job start so a resume chunks the same way.
             max_tokens_per_chunk=cfg.MAX_TOKENS_PER_CHUNK,
             parallel_workers=_clamp_parallel_workers(data.get('parallel_workers')),
             request_timeout=_as_int(data.get('timeout'), cfg.REQUEST_TIMEOUT, name='timeout'),
-            max_attempts=_as_int(data.get('max_attempts'), 2, name='max_attempts'),
-            retry_delay=_as_int(data.get('retry_delay'), 2, name='retry_delay'),
+            # None: MAX_TRANSLATION_ATTEMPTS / RETRY_BASE_DELAY from .env.
+            max_attempts=_as_int(data.get('max_attempts'), None, name='max_attempts'),
+            retry_delay=_as_int(data.get('retry_delay'), None, name='retry_delay'),
             prompt_options=copy.deepcopy(dict(data.get('prompt_options') or {})),
             bilingual_output=bool(data.get('bilingual_output', False)),
             tts=tts,
@@ -716,16 +796,6 @@ class JobConfig:
             '.md': 'md', '.markdown': 'md', '.fb2': 'fb2',
         }.get(ext.lower(), 'txt')
 
-        model = args.model
-        if model == cfg.DEFAULT_MODEL:
-            provider_default = {
-                'nim': cfg.NIM_MODEL, 'litellm': cfg.LITELLM_MODEL, 'mistral': cfg.MISTRAL_MODEL,
-                'deepseek': cfg.DEEPSEEK_MODEL, 'poe': cfg.POE_MODEL,
-                'openrouter': cfg.OPENROUTER_MODEL, 'gemini': cfg.GEMINI_MODEL,
-            }.get(provider_name)
-            if provider_default:
-                model = provider_default
-
         fix_terms = getattr(args, 'fix_terms', None)
         refine_only = bool(getattr(args, 'refine_only', False))
         refine = bool(getattr(args, 'refine', False))
@@ -743,25 +813,12 @@ class JobConfig:
             operation = OP_REFINE
         else:
             operation = OP_TRANSLATE
+            if not str(args.target_lang or '').strip():
+                raise JobConfigError("No target language: add -tl LANGUAGE, "
+                                     "or set DEFAULT_TARGET_LANGUAGE in .env")
 
         needs_llm = not (operation == OP_TERM_FIX and term_fix['mode'] == 'literal')
-        # An explicit --api_endpoint always wins; otherwise openai/nim use their
-        # own endpoint (from .env, like the web UI) and the rest the Ollama one.
-        endpoint = (getattr(args, 'api_endpoint', None)
-                    or getattr(args, f'{provider_name}_api_endpoint', None)
-                    or cfg.API_ENDPOINT)
-        api_key = getattr(args, f'{provider_name}_api_key', None) if provider_name in KEY_PROVIDERS else None
-        if needs_llm:
-            if provider_name in KEY_PROVIDERS and key_required(provider_name, endpoint) \
-                    and not api_key:
-                hint = {'poe': " Get your key at https://poe.com/api_key",
-                        'nim': " Get your key at https://build.nvidia.com/"}.get(provider_name, '')
-                raise JobConfigError(f"--{provider_name}_api_key is required when using "
-                                     f"{provider_name} provider.{hint}")
-            if provider_name == 'litellm' and model == cfg.DEFAULT_MODEL:
-                raise JobConfigError("litellm provider requires a provider-prefixed model. "
-                                     "Set LITELLM_MODEL in .env or pass -m, e.g. "
-                                     "-m anthropic/claude-sonnet-4-6")
+        provider = _cli_provider(args, provider_name, needs_llm=needs_llm)
 
         if file_type in ('pdf', 'pgn', 'md', 'fb2'):
             label = {'md': 'Markdown'}.get(file_type, file_type.upper())
@@ -875,17 +932,17 @@ class JobConfig:
             target_language=args.target_lang,
             refine_after=refine and operation == OP_TRANSLATE,
             term_fix=term_fix,
-            provider=ProviderConfig(provider=provider_name, model=model,
-                                    endpoint=endpoint, api_key=api_key or None),
-            context_window=None,
-            auto_adjust_context=True,
+            provider=provider,
+            # The adaptive context sizes itself; a fixed one is OLLAMA_NUM_CTX.
+            context_window=None if cfg.AUTO_ADJUST_CONTEXT else cfg.OLLAMA_NUM_CTX,
+            auto_adjust_context=cfg.AUTO_ADJUST_CONTEXT,
             min_chunk_size=5,
             max_tokens_per_chunk=cfg.MAX_TOKENS_PER_CHUNK,
             parallel_workers=getattr(args, 'parallel', None) or cfg.PARALLEL_TRANSLATIONS,
             prompt_options=prompt_options,
             tts=tts,
             # A rate limit pauses the job; `translate.py --resume <id>` continues it.
-            auto_pause_on_rate_limit=True,
+            auto_pause_on_rate_limit=cfg.AUTO_PAUSE_ON_RATE_LIMIT,
             failure_report=bool(getattr(args, 'failure_report', False)) or failure_report_default(),
             origin='cli',
             notices=tuple(notices),

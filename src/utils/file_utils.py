@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Callable, Tuple
 
 from src.core.srt_processor import SRTProcessor
+from src.utils.text_decoding import read_text_file
 
 if TYPE_CHECKING:
     from src.tts.tts_config import TTSConfig
@@ -40,12 +41,13 @@ def find_partial_output_paths(output_path):
             if entry.is_file() and pattern.match(entry.name)]
 
 
-def get_unique_output_path(output_path):
+def get_unique_output_path(output_path, taken: Callable[[str], bool] = os.path.exists):
     """
     Generate a unique output path by adding a number suffix if the file already exists.
 
     Args:
         output_path (str): Desired output path
+        taken: Whether a candidate path is unavailable (default: the file exists)
 
     Returns:
         str: Unique output path (original or with numeric suffix)
@@ -57,8 +59,8 @@ def get_unique_output_path(output_path):
     """
     path = Path(output_path)
 
-    # If the file doesn't exist, return the original path
-    if not path.exists():
+    # If the path is free, return the original path
+    if not taken(str(path)):
         return output_path
 
     # Extract components
@@ -72,7 +74,7 @@ def get_unique_output_path(output_path):
         new_stem = f"{stem} ({counter})"
         new_path = parent / f"{new_stem}{suffix}"
 
-        if not new_path.exists():
+        if not taken(str(new_path)):
             return str(new_path)
 
         counter += 1
@@ -86,8 +88,7 @@ def get_unique_output_path(output_path):
 
 def _extract_text_from_txt(filepath: str) -> str:
     """Extract text from a plain text file"""
-    with open(filepath, 'r', encoding='utf-8') as f:
-        return f.read()
+    return read_text_file(filepath)
 
 
 def _extract_text_from_epub(filepath: str) -> str:
@@ -135,8 +136,7 @@ def _extract_text_from_srt(filepath: str) -> str:
     """
     srt_processor = SRTProcessor()
 
-    with open(filepath, 'r', encoding='utf-8') as f:
-        content = f.read()
+    content = read_text_file(filepath)
 
     subtitles = srt_processor.parse_srt(content)
 

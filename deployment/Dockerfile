@@ -23,6 +23,11 @@ COPY translate.py /app/
 # Create necessary directories
 RUN mkdir -p /app/translated_files /app/logs /app/data/uploads
 
+# Only `docker run -p` / `ports:` decides who can reach the app: bound to the
+# loopback address, it would be unreachable from outside the container. Elsewhere
+# the default stays 127.0.0.1 (src/config.py).
+ENV HOST=0.0.0.0
+
 ARG PORT=5000
 ENV PORT=$PORT
 EXPOSE $PORT

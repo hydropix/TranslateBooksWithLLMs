@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Set, Optional, Iterable, Union
 from dataclasses import dataclass
 
+from src.utils.text_decoding import read_text_file
+
 logger = logging.getLogger(__name__)
 
 
@@ -226,24 +228,6 @@ class SecureFileHandler:
     
     # Maximum file size (100MB)
     MAX_FILE_SIZE: int = 100 * 1024 * 1024
-    
-    # Suspicious patterns to scan for in text files
-    SUSPICIOUS_PATTERNS: Set[str] = {
-        '<script',
-        'javascript:',
-        'data:',
-        'vbscript:',
-        'onload=',
-        'onerror=',
-        'eval(',
-        'document.cookie',
-        'window.location',
-        '<?php',
-        '<%',
-        'exec(',
-        'system(',
-        'shell_exec(',
-    }
     
     def __init__(self, upload_dir: Path):
         """
@@ -476,24 +460,10 @@ class SecureFileHandler:
         warnings = []
         
         try:
-            # Read first few KB to scan for suspicious content
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                sample_content = f.read(8192)  # Read first 8KB
-            
-            # Check for suspicious patterns
-            content_lower = sample_content.lower()
-            found_patterns = []
-            
-            for pattern in self.SUSPICIOUS_PATTERNS:
-                if pattern in content_lower:
-                    found_patterns.append(pattern)
-            
-            if found_patterns:
-                return FileValidationResult(
-                    is_valid=False,
-                    error_message=f"Suspicious content detected: {', '.join(found_patterns[:3])}"
-                )
-            
+            # The text itself is never executed: only its shape is checked. What no
+            # translation could read is refused here; an old encoding is guessed.
+            sample_content = read_text_file(file_path, warnings=warnings)[:8192]
+
             # Check for excessive special characters (potential obfuscation)
             if len(sample_content) > 0:
                 special_char_ratio = sum(1 for c in sample_content if not c.isalnum() and not c.isspace()) / len(sample_content)
@@ -505,13 +475,6 @@ class SecureFileHandler:
                     is_valid=False,
                     error_message="Empty file not allowed"
                 )
-            
-            # Check encoding validity
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    f.read()
-            except UnicodeDecodeError:
-                warnings.append("File encoding may not be UTF-8")
             
             return FileValidationResult(is_valid=True, warnings=warnings)
             
@@ -587,8 +550,7 @@ class SecureFileHandler:
         
         try:
             # Read file content
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
+            content = read_text_file(file_path, warnings=warnings)
             
             # Check if file is empty
             if not content.strip():
@@ -597,41 +559,15 @@ class SecureFileHandler:
                     error_message="Empty SRT file not allowed"
                 )
             
-            # Check for basic SRT structure (number, timecode, text)
-            # Look for at least one subtitle pattern
+            # Accept what the translation can read: at least one subtitle
             import re
-            srt_pattern = re.compile(
-                r'\d+\s*\n'  # Subtitle number
-                r'\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}',  # Timecode
-                re.MULTILINE
-            )
-            
-            if not srt_pattern.search(content):
+            from src.core.srt_processor import SRTProcessor
+
+            if not SRTProcessor().validate_srt(content):
                 return FileValidationResult(
                     is_valid=False,
                     error_message="Invalid SRT format: no valid subtitle patterns found"
                 )
-            
-            # Check for suspicious patterns (same as text files)
-            content_lower = content.lower()
-            found_patterns = []
-            
-            for pattern in self.SUSPICIOUS_PATTERNS:
-                if pattern in content_lower:
-                    found_patterns.append(pattern)
-            
-            if found_patterns:
-                return FileValidationResult(
-                    is_valid=False,
-                    error_message=f"Suspicious content detected in SRT: {', '.join(found_patterns[:3])}"
-                )
-            
-            # Check encoding validity
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    f.read()
-            except UnicodeDecodeError:
-                warnings.append("SRT file encoding may not be UTF-8")
             
             # Count subtitles
             subtitle_count = len(re.findall(r'^\d+\s*$', content, re.MULTILINE))
@@ -864,7 +800,8 @@ class RateLimiter:
     
     def __init__(self):
         self._requests = {}  # IP -> list of timestamps
-        self._max_requests = 10  # requests per window
+        # One request per file: a whole series dropped at once must go through.
+        self._max_requests = 200  # requests per window
         self._window_seconds = 60  # 1 minute window
     
     def is_allowed(self, client_ip: str) -> bool:

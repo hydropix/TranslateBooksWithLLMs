@@ -14,45 +14,24 @@
         window.__APP_VERSION__    = {{ app_version|default('dev')|tojson }};
 
         // Per-session API token (issue #210). The server gates every /api/
-        // route and the Socket.IO handshake on it. Patch fetch() once, before
-        // any module loads, so every same-origin /api/ call carries the token
-        // header automatically and no call site can forget it.
+        // route and the Socket.IO handshake on it. api-fetch.js reads this
+        // very line again after a server restart: keep its form.
         window.__API_TOKEN__ = {{ api_token|default('')|tojson }};
-        (function () {
-            var token = window.__API_TOKEN__;
-            if (!token) return;
-            var origin = window.location.origin;
-            var origFetch = window.fetch.bind(window);
-            window.fetch = function (input, init) {
-                init = init || {};
-                var url = (typeof input === 'string') ? input : (input && input.url) || '';
-                var isApi = false;
-                try {
-                    var u = new URL(url, origin);
-                    isApi = (u.origin === origin) && u.pathname.indexOf('/api/') === 0;
-                } catch (e) { isApi = false; }
-                if (isApi) {
-                    var headers = new Headers(init.headers || {});
-                    if (!headers.has('X-API-Token')) headers.set('X-API-Token', token);
-                    init = Object.assign({}, init, { headers: headers });
-                }
-                return origFetch(input, init);
-            };
-        })();
     </script>
 
-    <!-- i18next runtime (CDN UMD, pinned). The HTTP backend lazy-loads
-         JSON namespaces from /static/locales/<lng>/<ns>.json. -->
-    <script src="https://cdn.jsdelivr.net/npm/i18next@23.16.4/dist/umd/i18next.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/i18next-http-backend@2.6.2/i18nextHttpBackend.min.js"></script>
+    <!-- Adds the token to every /api/ call. Must run before any module loads. -->
+    <script src="/static/js/core/api-fetch.js"></script>
 
-    <!-- Google Fonts. Spectral is the reading face, Inter is kept for the
-         hybrid setup (see --font-ui in style.css) and as the metric-close
-         fallback while Spectral loads. -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <!-- i18next runtime (UMD builds, bundled so the UI works offline:
+         i18next 23.16.4, i18next-http-backend 2.6.2). The HTTP backend
+         lazy-loads JSON namespaces from /static/locales/<lng>/<ns>.json. -->
+    <script src="/static/js/vendor/i18next.min.js"></script>
+    <script src="/static/js/vendor/i18nextHttpBackend.min.js"></script>
 
-    <!-- Google Material Icons -->
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+    <!-- Bundled fonts and the icon class. Spectral is the reading face, Inter
+         is kept for the hybrid setup (see --font-ui in style.css) and as the
+         metric-close fallback while Spectral loads. -->
+    <link href="/static/fonts/fonts.css" rel="stylesheet">
 
     <!-- Custom Styles -->
     <link rel="stylesheet" href="/static/style.css">

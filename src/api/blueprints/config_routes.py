@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, request, jsonify, render_template, make_response
 from pathlib import Path
 
+from src.core.adapters.translate_file import FILE_TYPE_BY_EXTENSION
 from src.utils.env_values import UnsafeEnvValueError, format_env_value, has_env_reference
 from src.utils.webhook_secrets import (
     mask_webhook_url,
@@ -34,6 +35,10 @@ from src.utils.webhook_secrets import (
 SUPPORTED_UI_LOCALES = ['en', 'fr', 'es', 'de', 'zh-CN', 'ja', 'ko']
 UI_LOCALE_COOKIE = 'ui_locale'
 UI_LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 year
+
+
+# Announced by /api/health and /api/config.
+SUPPORTED_FORMATS = list(dict.fromkeys(FILE_TYPE_BY_EXTENSION.values()))
 
 
 def resolve_ui_locale(req):
@@ -305,7 +310,7 @@ def create_config_blueprint(server_session_id=None):
             "message": "Translation API is running",
             "translate_module": "loaded",
             "ollama_default_endpoint": _config.API_ENDPOINT,
-            "supported_formats": ["txt", "epub", "srt"],
+            "supported_formats": SUPPORTED_FORMATS,
             "version": __version__,
             "startup_time": startup_time,  # Used to detect server restarts
             "session_id": startup_time  # Alias for compatibility with LifecycleManager
@@ -388,7 +393,7 @@ def create_config_blueprint(server_session_id=None):
             "context_window": _config.OLLAMA_NUM_CTX,
             "max_attempts": _config.MAX_TRANSLATION_ATTEMPTS,
             "retry_delay": _config.RETRY_BASE_DELAY,
-            "supported_formats": ["txt", "epub", "srt"],
+            "supported_formats": SUPPORTED_FORMATS,
             **key_fields,
             "output_filename_pattern": _config.OUTPUT_FILENAME_PATTERN,
             "max_tokens_per_chunk": int(_config.MAX_TOKENS_PER_CHUNK),

@@ -6,11 +6,10 @@ pass is applied.
 """
 
 import importlib
-import os
 
+from .detected_type import detect_job_file_type
 from .exceptions import UnsupportedFormatError
 from src.core.job import JobConfig, JobContext, JobResult
-from src.utils.file_detector import detect_file_type, detect_file_type_by_content
 
 #: Detected file type -> (refiner module, refiner function). Every refiner is
 #: called as ``await refiner(job, ctx)`` and returns True when its output was
@@ -21,24 +20,6 @@ _REFINERS = {
     'docx': ('src.core.refine.docx_refiner', 'refine_docx_file'),
     'srt': ('src.core.refine.srt_refiner', 'refine_srt_file'),
 }
-
-
-def _detect_type(input_filepath: str, ctx: JobContext) -> str:
-    _, ext = os.path.splitext(input_filepath.lower())
-    try:
-        detected_type = detect_file_type(input_filepath)
-    except ValueError:
-        detected_type = detect_file_type_by_content(input_filepath)
-        if detected_type is None:
-            raise UnsupportedFormatError(
-                f"Cannot determine file type for: {ext}. "
-                f"The file does not appear to be a supported format."
-            )
-
-    if detected_type != ext.lstrip('.'):
-        ctx.log("file_type_detected",
-                f"📄 File with extension '{ext}' detected as '{detected_type.upper()}' format")
-    return detected_type
 
 
 async def refine_file(job: JobConfig, ctx: JobContext) -> JobResult:
@@ -65,7 +46,7 @@ async def refine_file(job: JobConfig, ctx: JobContext) -> JobResult:
         from src.config import MAX_TOKENS_PER_CHUNK as _DEFAULT_MAX_TOKENS
         job = job.with_changes(max_tokens_per_chunk=_DEFAULT_MAX_TOKENS)
 
-    detected_type = _detect_type(job.input_path, ctx)
+    detected_type = detect_job_file_type(job.input_path, ctx)
     target = _REFINERS.get(detected_type)
     if target is None:
         supported = ', '.join(_REFINERS)

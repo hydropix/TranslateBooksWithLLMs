@@ -201,12 +201,13 @@ export const ApiClient = {
     },
 
     /**
-     * Get translation status
+     * Get translation status, without the job's log lines (the UI gets those
+     * over the WebSocket)
      * @param {string} translationId - Translation ID
      * @returns {Promise<Object>} Translation status
      */
     async getTranslationStatus(translationId) {
-        return await apiRequest(`/api/translation/${translationId}`);
+        return await apiRequest(`/api/translation/${translationId}?logs=0`);
     },
 
     /**

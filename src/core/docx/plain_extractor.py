@@ -29,6 +29,7 @@ from docx import Document
 from docx.shared import Inches
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 
 # --- Extraction --------------------------------------------------------------
@@ -172,18 +173,34 @@ def extract_plain_paragraphs(docx_path: str) -> DocxPlainContent:
     return content
 
 
-def _iter_block_elements(container):
-    """
-    Yield the <w:p> and <w:tbl> children of a block container in document
-    order, looking through content controls (<w:sdt>/<w:sdtContent>).
-    """
+# Elements that only wrap content: content controls, tracked insertions and
+# moves, custom XML. What they hold is part of the document as displayed.
+_WRAPPER_TAGS = frozenset(qn(tag) for tag in (
+    "w:sdt", "w:sdtContent", "w:ins", "w:moveTo", "w:customXml", "w:smartTag",
+    "w:fldSimple", "w:hyperlink", "w:dir", "w:bdo",
+))
+
+
+def _iter_through_wrappers(container, *tags: str):
+    """Yield the ``tags`` children of ``container`` in document order, looking
+    through the wrappers. Tracked deletions (<w:del>, <w:moveFrom>) are not."""
+    wanted = {qn(tag) for tag in tags}
     for child in container:
-        if child.tag in (qn("w:p"), qn("w:tbl")):
+        if child.tag in wanted:
             yield child
-        elif child.tag == qn("w:sdt"):
-            sdt_content = child.find(qn("w:sdtContent"))
-            if sdt_content is not None:
-                yield from _iter_block_elements(sdt_content)
+        elif child.tag in _WRAPPER_TAGS:
+            yield from _iter_through_wrappers(child, *tags)
+
+
+def _iter_block_elements(container):
+    """Yield the <w:p> and <w:tbl> children of a block container."""
+    return _iter_through_wrappers(container, "w:p", "w:tbl")
+
+
+def _paragraph_text(paragraph) -> str:
+    """The text a reader sees; ``Paragraph.text`` skips every wrapper but links."""
+    return "".join(Run(r, paragraph).text
+                   for r in _iter_through_wrappers(paragraph._element, "w:r"))
 
 
 def _iter_cell_paragraphs(container):
@@ -192,8 +209,8 @@ def _iter_cell_paragraphs(container):
         if child.tag == qn("w:p"):
             yield child
         else:
-            for row in child.findall(qn("w:tr")):
-                for tc in row.findall(qn("w:tc")):
+            for row in _iter_through_wrappers(child, "w:tr"):
+                for tc in _iter_through_wrappers(row, "w:tc"):
                     yield from _iter_cell_paragraphs(tc)
 
 
@@ -221,11 +238,11 @@ def _extract_table(content: DocxPlainContent, tbl, doc: Document) -> None:
     # Vertical merge regions still open, keyed by grid column.
     open_vmerge: Dict[int, int] = {}
 
-    rows = tbl.findall(qn("w:tr"))
+    rows = list(_iter_through_wrappers(tbl, "w:tr"))
     layout.rows = len(rows)
     for row_index, tr in enumerate(rows):
         col = _int_attr(tr.find(qn("w:trPr")), qn("w:gridBefore"), 0)
-        for tc in tr.findall(qn("w:tc")):
+        for tc in _iter_through_wrappers(tr, "w:tc"):
             tc_pr = tc.find(qn("w:tcPr"))
             span = max(1, _int_attr(tc_pr, qn("w:gridSpan"), 1))
             vmerge = tc_pr.find(qn("w:vMerge")) if tc_pr is not None else None
@@ -264,7 +281,7 @@ def _add_extracted_paragraph(
     location: Optional[CellLocation],
 ) -> None:
     """Append one source paragraph (body or cell) to the extracted content."""
-    text = paragraph.text or ""
+    text = _paragraph_text(paragraph)
     normalized = " ".join(text.split())
     images = _extract_inline_images(paragraph, doc)
 

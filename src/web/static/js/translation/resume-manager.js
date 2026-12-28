@@ -10,6 +10,7 @@ import { StateManager } from '../core/state-manager.js';
 import { ApiClient } from '../core/api-client.js';
 import { MessageLogger } from '../ui/message-logger.js';
 import { DomHelpers } from '../ui/dom-helpers.js';
+import { ApiKeyUtils } from '../utils/api-key-utils.js';
 import { ProgressManager } from './progress-manager.js';
 import { TranslationTracker } from './translation-tracker.js';
 import { t, tHtml, getCurrentLocale, applyToDOM } from '../i18n/i18n.js';
@@ -99,12 +100,12 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
 
     return `
         <div class="resumable-job-card" style="border: 1px solid var(--border-light); padding: 20px; margin-bottom: 15px; border-radius: 8px; background: var(--background-inset);">
-            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 15px; gap: 15px;">
-                <div style="flex: 1; min-width: 0;">
-                    <div style="font-size: 18px; font-weight: 600; color: var(--text-dark); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${DomHelpers.escapeHtml(displayNameFormatted)}">
+            <div class="resumable-job-head" style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 15px; gap: 15px;">
+                <div class="resumable-job-info" style="flex: 1; min-width: 0;">
+                    <div class="resumable-job-name" style="font-size: 18px; font-weight: 600; color: var(--text-dark); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${DomHelpers.escapeHtml(displayNameFormatted)}">
                         ${DomHelpers.escapeHtml(displayNameFormatted)}
                     </div>
-                    <div style="font-size: 14px; color: var(--text-muted-light); margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="→ ${DomHelpers.escapeHtml(outputFilename)}">
+                    <div class="resumable-job-name" style="font-size: 14px; color: var(--text-muted-light); margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="→ ${DomHelpers.escapeHtml(outputFilename)}">
                         → ${DomHelpers.escapeHtml(outputFilename)}
                     </div>
                     <div style="font-size: 12px; color: var(--text-faint); margin-top: 8px;">
@@ -112,7 +113,7 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
                     </div>
                 </div>
 
-                <div style="display: flex; gap: 10px; flex-shrink: 0;">
+                <div class="resumable-job-actions" style="display: flex; gap: 10px; flex-shrink: 0;">
                     <button class="btn btn-primary btn-launch" onclick="resumeJob(${jsTid})"
                             title="${resumeTitle}"
                             ${hasActiveTranslation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : ''}>
@@ -133,8 +134,8 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
                 </div>
             </div>
 
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 12px; color: var(--text-faint);">
-                <div style="display: flex; gap: 20px;">
+            <div class="resumable-job-foot" style="display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 12px; color: var(--text-faint);">
+                <div class="resumable-job-dates" style="display: flex; gap: 20px;">
                     <span>${t('translation:job_card_created', { date: createdDate })}</span>
                     <span>${t('translation:job_card_paused', { date: pausedDate })}</span>
                 </div>
@@ -211,6 +212,54 @@ function wireResumeOverrides(container) {
             ResumeManager.resumeJob(btn.dataset.tid, overrides);
         });
     });
+}
+
+/**
+ * Settings the job was started with, or null when the server has none.
+ * @param {string} translationId
+ * @returns {Promise<Object|null>}
+ */
+async function fetchJobConfig(translationId) {
+    try {
+        const { resumable_jobs: jobs = [] } = await ApiClient.getResumableJobs();
+        const job = jobs.find(j => j.translation_id === translationId);
+        return job?.config || (await ApiClient.getTranslationStatus(translationId)).config || null;
+    } catch {
+        return null;
+    }
+}
+
+const sameEndpoint = (a, b) =>
+    (a || '').trim().replace(/\/+$/, '') === (b || '').trim().replace(/\/+$/, '');
+
+/**
+ * Add the API key typed in the settings, saved or not, to the resume request:
+ * without it the server uses the key of `.env`, the one just refused.
+ *
+ * The key only goes to the provider it was typed for and, for `openai` (any
+ * compatible server), only to the endpoint shown next to it in the settings.
+ * @param {string} translationId
+ * @param {Object|null} overrides - Overrides picked in the "Change model" panel
+ * @returns {Promise<Object|null>} Overrides to send
+ */
+async function withTypedApiKey(translationId, overrides) {
+    if (overrides?.api_key) return overrides;
+
+    let provider = overrides?.llm_provider;
+    let endpoint = overrides?.llm_api_endpoint;
+    if (!provider || (provider === 'openai' && !endpoint)) {
+        const config = await fetchJobConfig(translationId);
+        provider = provider || config?.llm_provider;
+        endpoint = endpoint || config?.llm_api_endpoint;
+    }
+
+    const fieldId = ApiKeyUtils.getFieldIdForProvider(provider);
+    const typedKey = fieldId ? DomHelpers.getValue(fieldId).trim() : '';
+    if (!typedKey) return overrides;
+    if (provider === 'openai' && !sameEndpoint(endpoint, DomHelpers.getValue('openaiEndpoint'))) {
+        return overrides;
+    }
+    return { ...overrides, api_key: typedKey };
 }
 
 export const ResumeManager = {
@@ -314,7 +363,8 @@ export const ResumeManager = {
             MessageLogger.addLog(t('translation:resuming_log', { id: translationId }));
             MessageLogger.showMessage(t('translation:resuming_msg'), 'info');
 
-            const data = await ApiClient.resumeJob(translationId, overrides);
+            const data = await ApiClient.resumeJob(
+                translationId, await withTypedApiKey(translationId, overrides));
 
             MessageLogger.showMessage(
                 t('translation:resume_success', { chunk: data.resume_from_chunk }),

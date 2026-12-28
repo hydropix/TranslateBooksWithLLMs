@@ -11,6 +11,7 @@ This adapter handles plain text files by:
 from typing import List, Dict, Any, Optional
 
 from src.core.chunking.reassembly import join_translated_chunks
+from src.utils.text_decoding import read_text_file
 
 from .format_adapter import FormatAdapter
 from .translation_unit import TranslationUnit
@@ -49,8 +50,9 @@ class TxtAdapter(FormatAdapter):
         """
         try:
             # Read the entire file
-            with open(self.input_file_path, 'r', encoding='utf-8') as f:
-                self.text = f.read()
+            self.warnings = []
+            self.text = read_text_file(self.input_file_path, warnings=self.warnings,
+                                       encoding=self.config.get('source_encoding'))
 
             # Split into chunks using token chunker
             from src.core.text_processor import split_text_into_chunks

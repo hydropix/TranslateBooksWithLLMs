@@ -6,9 +6,10 @@ import sqlite3
 import json
 import os
 import time
-from typing import Optional, Dict, List, Any
+from typing import Callable, Optional, Dict, List, Any
 import threading
 import logging
+from contextlib import contextmanager
 
 _logger = logging.getLogger(__name__)
 
@@ -94,6 +95,11 @@ def owner_still_running(owner_pid: Optional[int], owner_heartbeat: Optional[floa
         return True
     now = time.time() if now is None else now
     return (now - float(owner_heartbeat)) <= OWNER_HEARTBEAT_STALE_AFTER
+
+
+def _path_key(path: str) -> str:
+    """The same key for two spellings of one file path."""
+    return os.path.normcase(os.path.abspath(path))
 
 
 class Database:
@@ -182,6 +188,10 @@ class Database:
             # recent heartbeat is what proves the owner still runs the job.
             if 'owner_heartbeat' not in columns:
                 cursor.execute("ALTER TABLE translation_jobs ADD COLUMN owner_heartbeat REAL")
+            # Output file the job holds (see reserve_output_path); NULL until
+            # the job has reserved one.
+            if 'output_path' not in columns:
+                cursor.execute("ALTER TABLE translation_jobs ADD COLUMN output_path TEXT")
 
             # Checkpoint chunks, namespaced by phase: the refine pass of a job
             # stores its units next to, never over, the translation chunks.
@@ -880,6 +890,86 @@ class Database:
             except Exception as e:
                 _logger.error("Error refreshing job heartbeat: %s", e)
                 return False
+
+    @contextmanager
+    def _write_transaction(self):
+        """A cursor holding SQLite's write lock from its first read, so no other
+        thread or process can change what a decision is based on."""
+        with self._lock:
+            conn = self._get_connection()
+            conn.commit()  # leftover of a statement that failed half-way
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn.cursor()
+            except BaseException:
+                conn.rollback()
+                raise
+            conn.commit()
+
+    def claim_job(self, translation_id: str, pid: int,
+                  server_session_id: Optional[str] = None) -> bool:
+        """
+        Atomically take over a stored job in order to resume it.
+
+        Returns:
+            False when another live process is running the job (or the job does
+            not exist). Otherwise the job is 'running' and owned by ``pid``.
+        """
+        with self._write_transaction() as cursor:
+            cursor.execute(
+                "SELECT status, owner_pid, owner_heartbeat FROM translation_jobs "
+                "WHERE translation_id = ?", (translation_id,))
+            row = cursor.fetchone()
+            if row is None:
+                return False
+            if row['status'] == 'running' and owner_still_running(
+                    row['owner_pid'], row['owner_heartbeat']):
+                return False
+            cursor.execute(
+                "UPDATE translation_jobs SET status = 'running', owner_pid = ?, "
+                "owner_heartbeat = ?, server_session_id = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE translation_id = ?",
+                (pid, time.time(), server_session_id, translation_id))
+            return True
+
+    def reserve_output_path(self, translation_id: str,
+                            choose: Callable[[Callable[[str], bool]], str]) -> str:
+        """
+        Atomically pick the output file of a job and record it.
+
+        ``choose`` receives a predicate telling whether another job holds a
+        path: it is running and will write there, or it was the last one to
+        reserve the file found there.
+
+        Returns:
+            The path returned by ``choose``.
+        """
+        with self._write_transaction() as cursor:
+            cursor.execute(
+                "SELECT translation_id, output_path, status, owner_pid, owner_heartbeat "
+                "FROM translation_jobs "
+                "WHERE output_path IS NOT NULL AND translation_id != ?", (translation_id,))
+            running, others = set(), {}
+            for row in cursor.fetchall():
+                key = _path_key(row['output_path'])
+                others.setdefault(key, []).append(row['translation_id'])
+                if row['status'] == 'running' and (
+                        row['owner_pid'] == os.getpid()
+                        or owner_still_running(row['owner_pid'], row['owner_heartbeat'])):
+                    running.add(key)
+
+            def held(path: str) -> bool:
+                key = _path_key(path)
+                return key in running or (key in others and os.path.exists(path))
+
+            path = choose(held)
+            for other_id in others.get(_path_key(path), ()):
+                cursor.execute("UPDATE translation_jobs SET output_path = NULL "
+                               "WHERE translation_id = ?", (other_id,))
+            cursor.execute(
+                "UPDATE translation_jobs SET output_path = ? WHERE translation_id = ?",
+                (os.path.abspath(path), translation_id))
+            return path
 
     def delete_chunks(self, translation_id: str) -> bool:
         """

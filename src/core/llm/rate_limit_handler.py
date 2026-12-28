@@ -10,8 +10,8 @@ Behavior on 429:
     2. Mark the failed key as throttled in the pool
     3. If another key is available: rotate without sleeping (caller's next
        acquire() returns the new key)
-    4. Else if rate-limit budget remains: sleep until the next key becomes
-       available
+    4. Else if rate-limit budget remains and the wait is short: sleep until
+       the next key becomes available
     5. Else: raise RateLimitError to trigger upstream auto-pause
 
 Rate-limit handling has its own budget, separate from the caller's transient
@@ -27,8 +27,10 @@ requests-per-minute quota.
 import asyncio
 import logging
 import math
+import re
 import threading
 import time
+from email.utils import parsedate_to_datetime
 from typing import Callable, Dict, Mapping, Optional
 
 from .exceptions import RateLimitError
@@ -40,6 +42,15 @@ logger = logging.getLogger("llm.rate_limit")
 # (see handle_rate_limit). Far above float error, far below anything a server
 # would notice.
 _CEIL_TOLERANCE_S = 1e-6
+
+# Longest wait, in seconds, slept inside a request: a one-minute quota window
+# plus some clock skew. Beyond it the job pauses, which keeps the work saved
+# and the stop button responsive.
+MAX_IN_REQUEST_WAIT = 65
+
+_DURATION_RE = re.compile(r"(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+")
+_DURATION_PART_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h|d)")
+_UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
 def is_retryable_http_status(status_code: int) -> bool:
@@ -58,34 +69,56 @@ def is_retryable_http_status(status_code: int) -> bool:
     return not (400 <= status_code < 500)
 
 
+def parse_wait_seconds(value: object) -> Optional[float]:
+    """Seconds to wait described by a rate-limit header value, None if unreadable.
+
+    Accepts a number of seconds ("12.5"), a duration ("1m30s", "250ms"), an
+    HTTP date, and a Unix timestamp in seconds or milliseconds (told apart
+    from a delay by its size).
+    """
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        pass
+    else:
+        if not math.isfinite(number):
+            return None
+        if number >= 1e11:
+            return number / 1000 - time.time()
+        return number - time.time() if number >= 1e9 else number
+    lowered = text.lower()
+    if _DURATION_RE.fullmatch(lowered):
+        return sum(float(n) * _UNIT_SECONDS[unit] for n, unit in _DURATION_PART_RE.findall(lowered))
+    try:
+        return parsedate_to_datetime(text).timestamp() - time.time()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+
+
 def compute_wait_time(headers: Mapping[str, str], attempt: int) -> int:
     """Derive a wait time in seconds from a 429 response.
 
     Priority:
-        1. Retry-After header (seconds) — standard
-        2. X-RateLimit-Reset header (UTC ms timestamp) — used by OpenRouter
+        1. Retry-After header — standard
+        2. X-RateLimit-Reset header — used by OpenRouter (UTC ms timestamp)
         3. Exponential backoff fallback: min(2 ** (attempt + 2), 60)
+
+    See parse_wait_seconds() for the accepted formats. The hint is returned
+    in full, however long: the caller decides whether to sleep or to pause.
 
     httpx returns case-insensitive headers, but we check both casings to stay
     robust against plain dict mocks in tests.
 
     Returns:
-        Wait time in seconds, always >= 1.
+        Wait time in whole seconds (rounded up), always >= 1.
     """
-    retry_after = headers.get("Retry-After") or headers.get("retry-after")
-    if retry_after:
-        try:
-            return max(int(retry_after), 1)
-        except (ValueError, TypeError):
-            pass
-
-    reset_ms = headers.get("X-RateLimit-Reset") or headers.get("x-ratelimit-reset")
-    if reset_ms:
-        try:
-            wait = int((int(reset_ms) - time.time() * 1000) / 1000) + 1
-            return max(min(wait, 65), 1)
-        except (ValueError, TypeError):
-            pass
+    for name in ("Retry-After", "X-RateLimit-Reset"):
+        seconds = parse_wait_seconds(headers.get(name) or headers.get(name.lower()))
+        if seconds is not None:
+            return max(math.ceil(seconds - _CEIL_TOLERANCE_S), 1)
 
     return min(2 ** (attempt + 2), 60)
 
@@ -138,7 +171,8 @@ async def handle_rate_limit(
 
     Raises:
         RateLimitError: Once `rate_limit_events` exceeds the budget, i.e. every
-            key got its rotation and the sleep-waits are spent.
+            key got its rotation and the sleep-waits are spent, or right away
+            when no key recovers within MAX_IN_REQUEST_WAIT.
     """
     wait_time = compute_wait_time(response_headers, rate_limit_events - 1)
     await pool.mark_throttled(failed_key, time.monotonic() + wait_time)
@@ -146,7 +180,7 @@ async def handle_rate_limit(
     provider = pool.provider_name
     failed_idx = pool.index_of(failed_key)
     pool_size = pool.size
-    budget = rate_limit_budget(pool_size, max_attempts)
+    budget = rate_limit_budget(pool.live_size, max_attempts)
 
     if rate_limit_events >= budget:
         raise RateLimitError(
@@ -175,6 +209,13 @@ async def handle_rate_limit(
     # ticks every ~15 ms), (now + 7) - now can come out as 7.00000000000001,
     # which a bare ceil() turns into an 8 s sleep.
     sleep_for = max(math.ceil(remaining - _CEIL_TOLERANCE_S) if remaining > 0 else wait_time, 1)
+    if sleep_for > MAX_IN_REQUEST_WAIT:
+        raise RateLimitError(
+            f"{provider} asks to wait {sleep_for}s before the next request "
+            f"({pool_size} key(s) rate-limited)",
+            retry_after=sleep_for,
+            provider=provider,
+        )
     _log(
         log_callback,
         "llm_rate_limit",

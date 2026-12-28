@@ -38,6 +38,7 @@ from src.prompts.prompts import (
 from src.utils.custom_instructions import is_safe_filename, load_custom_instructions
 from src.utils.file_detector import detect_file_type
 from src.utils.language_detector import LanguageDetector
+from src.utils.text_decoding import read_text_file
 
 if TYPE_CHECKING:
     from src.api.sample_state import SampleStateManager
@@ -88,8 +89,7 @@ def _extract_plain_text(file_path: str, file_type: str) -> str:
     """
     ft = file_type.lower()
     if ft in ("txt", "md", "pgn"):
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
+        return read_text_file(file_path, errors="replace")
     if ft == "epub":
         return _extract_epub_text(file_path)
     if ft == "docx":
@@ -191,8 +191,7 @@ def _load_source_units(file_path: str, file_type: str) -> List[Dict[str, str]]:
     if ft == "srt":
         from src.core.srt_processor import SRTProcessor
 
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
+        content = read_text_file(file_path, errors="replace")
 
         proc = SRTProcessor()
         subtitles = proc.parse_srt(content)
@@ -994,18 +993,18 @@ def create_sample_blueprint(sample_state_manager, socketio=None, output_dir=".")
         # which cells are already cached, then call /dispatch with skip_cells.
         defer_dispatch = bool(data.get("defer_dispatch"))
 
-        # Stash the run parameters so /dispatch can pick them up. Pending state
-        # entries are already created by sample_state_manager.create().
-        sample_state_manager.set_run_context(sample_id, {
-            "items": items,
-            "columns": columns,
-            "mode": mode,
-            "source_language": source_language,
-            "target_language": target_language,
-            "prompt_options": prompt_options,
-        })
-
-        if not defer_dispatch:
+        if defer_dispatch:
+            # Stash the run parameters so /dispatch can pick them up. Pending
+            # state entries are already created by sample_state_manager.create().
+            sample_state_manager.set_run_context(sample_id, {
+                "items": items,
+                "columns": columns,
+                "mode": mode,
+                "source_language": source_language,
+                "target_language": target_language,
+                "prompt_options": prompt_options,
+            })
+        else:
             async def _runner():
                 await _run_sample_async(
                     sample_id=sample_id,
@@ -1041,7 +1040,7 @@ def create_sample_blueprint(sample_state_manager, socketio=None, output_dir=".")
         if not sample_state_manager.exists(sample_id):
             return jsonify({"error": "Sample run not found"}), 404
 
-        run_ctx = sample_state_manager.get_run_context(sample_id)
+        run_ctx = sample_state_manager.take_run_context(sample_id)
         if run_ctx is None:
             return jsonify({"error": "Sample run has no pending dispatch context"}), 409
 

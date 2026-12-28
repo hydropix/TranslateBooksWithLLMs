@@ -8,6 +8,8 @@ import { MessageLogger } from '../ui/message-logger.js';
 import { ApiClient } from './api-client.js';
 import { t } from '../i18n/i18n.js';
 
+const TOKEN_RETRY_MS = 5000;
+
 let socket = null;
 const eventHandlers = new Map();
 
@@ -22,8 +24,16 @@ export const WebSocketManager = {
         }
 
         // Authenticate the handshake with the per-session token (issue #210);
-        // the server refuses connections without it.
-        socket = io({ auth: { token: window.__API_TOKEN__ } });
+        // the server refuses connections without it. Read at every attempt,
+        // since the token changes when the server restarts.
+        let sentToken = null;
+        socket = io({
+            auth: (send) => {
+                sentToken = window.__API_TOKEN__;
+                send({ token: sentToken });
+            }
+        });
+        socket.on('connect_error', () => this._reconnectWithNewToken(socket, sentToken));
 
         // Connection events
         socket.on('connect', () => {
@@ -65,6 +75,23 @@ export const WebSocketManager = {
         socket.on('sample_update', (data) => {
             this.emit('sample_update', data);
         });
+    },
+
+    /**
+     * socket.io retries by itself while the server is unreachable, but not once
+     * the server refused the handshake, as it does with the token of a previous
+     * server process. Get the new token, then connect again.
+     * @param {Socket} refusedSocket
+     * @param {string} sentToken - Token of the refused handshake
+     * @private
+     */
+    async _reconnectWithNewToken(refusedSocket, sentToken) {
+        if (refusedSocket.active || refusedSocket !== socket) return;
+        try {
+            if (await window.refreshApiToken?.(sentToken)) refusedSocket.connect();
+        } catch {
+            setTimeout(() => this._reconnectWithNewToken(refusedSocket, sentToken), TOKEN_RETRY_MS);
+        }
     },
 
     /**

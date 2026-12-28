@@ -10,6 +10,8 @@ Base classes and data structures for LLM providers.
     * error classification: HTTP status and provider error code first, the
       shared overflow keyword list only as a last resort and never for
       401/402/403/429; fail fast on non-retryable 4xx;
+    * a refused API key or an exhausted credit retires that key, and raises
+      ``ProviderAccessError`` once no other key is left;
     * propagation of the pipeline errors (``RateLimitError``,
       ``ContextOverflowError``, ``RepetitionLoopError``);
     * token-usage reporting to the per-job ``CostTracker``;
@@ -35,6 +37,8 @@ from src.config import TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
 from src.core.llm.cost_tracker import CostTracker, get_current_cost_tracker
 from src.core.llm.exceptions import (
     ContextOverflowError,
+    ModelRejectedError,
+    ProviderAccessError,
     ProviderError,
     RateLimitError,
     RepetitionLoopError,
@@ -50,7 +54,9 @@ from src.core.llm.rate_limit_handler import (
 from src.core.llm.upstream_detail import known_cause, may_show_upstream_text
 from src.core.llm.utils.error_classification import (
     NEVER_OVERFLOW_STATUSES,
+    access_refusal,
     is_context_overflow_error,
+    is_model_refusal,
 )
 from src.core.llm.utils.extraction import TranslationExtractor
 
@@ -218,6 +224,8 @@ class LLMProvider(ABC):
     OVERFLOW_KEYWORDS: Tuple[str, ...] = ()
     #: True when a request may choose the server this provider talks to.
     ENDPOINT_FROM_REQUEST: bool = False
+    #: What to do when the server does not have the model, shown to the user.
+    MODEL_REJECTED_ADVICE: str = "Select another model, or check that this one is installed."
     #: Human-readable name used in logs.
     DISPLAY_NAME: str = ""
 
@@ -344,6 +352,8 @@ class LLMProvider(ABC):
 
         Raises:
             RateLimitError: Rate-limit budget exhausted (pipeline pauses).
+            ModelRejectedError: The server does not have this model.
+            ProviderAccessError: Every key was refused or has no credit left.
             ContextOverflowError: The prompt does not fit the model.
             RepetitionLoopError: The model looped (streaming providers).
         """
@@ -398,6 +408,27 @@ class LLMProvider(ABC):
             # Classification reads the full error; anything logged to the job
             # or raised to the caller goes through `detail`.
             detail = self._error_detail(error)
+            refusal = access_refusal(f"{error.message} {error.body}",
+                                     error.status_code, error.error_code)
+            if refusal:
+                self._log_failure(error, request, policy)
+                if current_key is not None and await self._key_pool.retire(current_key):
+                    self._log("llm_key_retired",
+                              f"🔑 [{self.display_name}] key #{self._key_pool.index_of(current_key)}"
+                              f"/{self._key_pool.size} is refused ({refusal}): no longer used, "
+                              f"continuing with the other key(s)")
+                    continue  # another key: consumes no attempt
+                raise ProviderAccessError(
+                    f"{self.display_name} refused the request, {refusal}: {detail}",
+                    provider=self.provider_name)
+
+            if not error.rate_limited and self._rejects_model(error, model):
+                # Every other request of the job would meet the same answer.
+                self._log_failure(error, request, policy)
+                raise ModelRejectedError(
+                    f"Model '{model}' is not available on {self.display_name}. "
+                    f"{self.MODEL_REJECTED_ADVICE}", provider=self.provider_name)
+
             if error.rate_limited:
                 if self._key_pool is not None and current_key is not None:
                     rate_limit_events += 1
@@ -483,6 +514,13 @@ class LLMProvider(ABC):
         return False
 
     # --------------------------------------------------- classification
+    def _rejects_model(self, error: ProviderError, model: str) -> bool:
+        """Whether the server refused ``model`` itself, for good."""
+        if error.transport:
+            return False
+        return is_model_refusal(error.message, model, error.status_code, error.error_code,
+                                body=error.body)
+
     def _is_context_overflow(self, error: ProviderError) -> bool:
         """HTTP status and error code first; keywords only as a last resort."""
         if error.rate_limited or error.status_code in NEVER_OVERFLOW_STATUSES:

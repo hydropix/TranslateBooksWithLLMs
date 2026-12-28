@@ -10,19 +10,23 @@ names, document-info and attributes must come back unchanged.
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import pytest
 from lxml import etree
 
 import src.core.epub.chunk_fallback as chunk_fallback_module
+import src.core.fb2.document as fb2_document
 import src.core.llm.factory as llm_factory_module
 from src.core.adapters.translate_file import get_file_type_from_path, translate_file
 from src.core.epub.container import TranslationContainer
+from src.core.epub.xhtml_translation_state import CHUNK_UNTRANSLATED
 from src.core.fb2.document import (
     Fb2Error, apply_block_translation, apply_translations, build_translation_html,
     decode_fb2, parse_fb2, serialize_fb2, split_translated_html,
 )
+from src.core.job import JobStatus
 from src.persistence.checkpoint_manager import CheckpointManager
 from src.utils.file_detector import detect_file_type
 from tests.job_helpers import make_ctx, make_job
@@ -82,7 +86,7 @@ def fake_llm(monkeypatch):
 
 
 async def _run(tmp_path, data: bytes, *, cm=None, job_id=None, check_interruption=None,
-               **fields):
+               log_callback=None, **fields):
     src = tmp_path / "in.fb2"
     src.write_bytes(data)
     out = tmp_path / "out.fb2"
@@ -90,7 +94,7 @@ async def _run(tmp_path, data: bytes, *, cm=None, job_id=None, check_interruptio
     job = make_job(str(src), str(out), source_language="English",
                    target_language="French", **fields)
     ctx = make_ctx(translation_id=job_id, checkpoint_manager=cm,
-                   check_interruption=check_interruption)
+                   check_interruption=check_interruption, log_callback=log_callback)
     result = await translate_file(job, ctx)
     return result, out
 
@@ -219,6 +223,12 @@ class TestTranslation:
         assert _texts(output, "/fb:FictionBook/fb:body[1]/fb:epigraph/fb:text-author") == \
                ["СТАРАЯ ПОГОВОРКА"]
 
+    async def test_unreadable_bytes_are_reported_in_the_log(self, tmp_path, fake_llm):
+        data = _source_bytes().replace(b"Old harbour saying", b"Old harbour \xe9 saying")
+        logged = []
+        await _run(tmp_path, data, log_callback=lambda event, message: logged.append((event, message)))
+        assert [m for e, m in logged if e == "input_warning" and "1 unreadable character" in m]
+
     async def test_utf8_bom_is_accepted_and_dropped(self, tmp_path, fake_llm):
         _, out = await _run(tmp_path, b"\xef\xbb\xbf" + _source_bytes())
         raw = out.read_bytes()
@@ -282,6 +292,59 @@ async def test_failed_chunks_keep_the_checkpoint_for_a_retry(tmp_path, cm, monke
     llm_up["value"] = True
     _, out = await _run(tmp_path, _source_bytes(), cm=cm, job_id="job")
     assert _texts(_tree(out.read_bytes()), "//fb:th[1]") == ["DATE"]
+    assert cm.load_xhtml_partial_state("job", "in.fb2") is None
+
+
+def _book(*paragraphs) -> bytes:
+    body = ''.join(f'<p>{p}</p>' for p in paragraphs)
+    return (f'<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns="{FB}"><description>'
+            f'<title-info><lang>en</lang></title-info></description><body><section>{body}'
+            f'</section></body></FictionBook>').encode('utf-8')
+
+
+@pytest.mark.asyncio
+async def test_angle_brackets_typed_in_the_text_survive(tmp_path, monkeypatch):
+    # A model commonly answers "<Fire Ball>" for the "&lt;Fire Ball&gt;" it was sent.
+    async def unescaping_request(text, **kwargs):
+        return _fake_translate(text).replace('&lt;', '<').replace('&gt;', '>')
+
+    monkeypatch.setattr(llm_factory_module, "create_llm_provider",
+                        lambda *args, **kwargs: FakeLLMClient())
+    monkeypatch.setattr(chunk_fallback_module, "generate_translation_request", unescaping_request)
+    monkeypatch.setattr(sys.modules[__name__], "PROTECTED", re.compile(r'(\[id\d+\]|&\w+;)'))
+    _, out = await _run(tmp_path, _book("He used &lt;Fire Ball&gt; on it &amp; won."))
+    assert _texts(_tree(out.read_bytes()), "//fb:p") == ["HE USED <Fire Ball> ON IT & WON.".upper()]
+
+
+@pytest.mark.asyncio
+async def test_block_that_cannot_be_rebuilt_is_counted_and_retried(tmp_path, cm, fake_llm, monkeypatch):
+    real = fb2_document.apply_block_translation
+    broken = {"value": True}
+    monkeypatch.setattr(
+        fb2_document, "apply_block_translation",
+        lambda block, inner: not (broken["value"] and "SECOND" in inner) and real(block, inner))
+    data = _book(*(f"{n} paragraph " + "of quite ordinary words " * 12
+                   for n in ("First", "Second", "Third")))
+    stats = {}
+
+    async def run():
+        src, out = tmp_path / "in.fb2", tmp_path / "out.fb2"
+        src.write_bytes(data)
+        job = make_job(str(src), str(out), max_tokens_per_chunk=60)
+        return await translate_file(job, make_ctx(
+            translation_id="job", checkpoint_manager=cm, stats_callback=stats.update))
+
+    result = await run()
+    assert result.status is JobStatus.PARTIAL
+    state = cm.load_xhtml_partial_state("job", "in.fb2")
+    owed = [c['text'] for c, s in zip(state.chunks, state.chunk_statuses) if s == CHUNK_UNTRANSLATED]
+    assert any("Second" in text for text in owed) and len(owed) < len(state.chunks)
+
+    broken["value"] = False
+    fake_llm.clear()
+    result = await run()
+    assert result.status is JobStatus.COMPLETED
+    assert fake_llm == owed
     assert cm.load_xhtml_partial_state("job", "in.fb2") is None
 
 
@@ -361,3 +424,24 @@ class TestRouting:
         bad = tmp_path / "b.fb2"
         bad.write_bytes(b"<html><body>nope</body></html>")
         assert not handler._validate_fb2_file(bad).is_valid
+
+
+@pytest.mark.asyncio
+async def test_resume_of_a_state_cut_by_an_older_version(tmp_path, cm, fake_llm):
+    """Same text cut elsewhere: the state goes on with its own cuts."""
+    stop_after = {"n": 3}
+
+    def check_interruption():
+        return len(fake_llm) >= stop_after["n"]
+
+    await _run(tmp_path, _source_bytes(), cm=cm, job_id="job",
+               check_interruption=check_interruption)
+    first_pass = len(fake_llm)
+    stop_after["n"] = 10_000
+
+    _, out = await _run(tmp_path, _source_bytes(), cm=cm, job_id="job",
+                        check_interruption=check_interruption, max_tokens_per_chunk=60)
+    already_translated = re.findall(r"[A-Za-z' ,]{25,}", " ".join(fake_llm[:first_pass]))
+    sent_again = " ".join(fake_llm[first_pass:])
+    assert already_translated and not [t for t in already_translated if t in sent_again]
+    assert _texts(_tree(out.read_bytes()), "//fb:th[1]") == ["DATE"]

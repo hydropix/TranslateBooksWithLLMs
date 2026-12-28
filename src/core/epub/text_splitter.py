@@ -7,7 +7,33 @@ in order of preference: sentences -> punctuation -> newlines -> force split.
 import re
 from typing import List, Callable
 
+from src.config import PLACEHOLDER_PATTERN
 from src.core.chunking.token_chunker import TokenChunker
+
+
+# Closing quotes and brackets that belong to the full-width mark before them.
+_FULLWIDTH_CLOSERS = '」』”’）〉》】'
+_PLACEHOLDER_RE = re.compile(PLACEHOLDER_PATTERN)
+
+
+def _split_after_fullwidth(text: str, boundary_chars: str) -> List[str]:
+    """Split ``text`` after full-width punctuation, which no space follows."""
+    parts = []
+    start = 0
+    for match in re.finditer(rf'[{boundary_chars}]+[{_FULLWIDTH_CLOSERS}]*\s*', text):
+        parts.append(text[start:match.end()])
+        start = match.end()
+    if start < len(text):
+        parts.append(text[start:])
+    return parts
+
+
+def _outside_placeholder(text: str, pos: int) -> int:
+    """``pos``, moved to the edge of the placeholder it would cut in two."""
+    for match in _PLACEHOLDER_RE.finditer(text, max(0, pos - 20), pos + 20):
+        if match.start() < pos < match.end():
+            return match.start() or match.end()
+    return pos
 
 
 def _split_after(text: str, boundary_chars: str) -> List[str]:
@@ -132,7 +158,7 @@ class TextSplitter:
 
     def _split_on_sentences(self, text: str) -> List[str]:
         """
-        Split on sentence boundaries (. ! ?) while preserving placeholders.
+        Split on sentence boundaries (. ! ? 。 ！ ？) while preserving placeholders.
 
         Returns:
             List of sentence segments
@@ -140,19 +166,21 @@ class TextSplitter:
         # Sentence boundaries (. ! ? followed by space or placeholder). The
         # whitespace stays with the preceding sentence: dropping it glued the
         # sentences back together as "end.Next".
-        parts = _split_after(text, '.!?')
+        parts = [piece for part in _split_after(text, '.!?')
+                 for piece in _split_after_fullwidth(part, '。！？')]
         return self._split_with_strategy(text, lambda t: parts)
 
     def _split_on_punctuation(self, text: str) -> List[str]:
         """
-        Split on strong punctuation (; : ,) while preserving placeholders.
+        Split on strong punctuation (; : , ； ： ， 、) while preserving placeholders.
 
         Returns:
             List of punctuation-split segments
         """
         # Split on ; : , keeping the punctuation and the following whitespace
         # with the preceding text
-        parts = _split_after(text, ';:,')
+        parts = [piece for part in _split_after(text, ';:,')
+                 for piece in _split_after_fullwidth(part, '；：，、')]
         return self._split_with_strategy(text, lambda t: parts)
 
     def _split_on_newlines(self, text: str) -> List[str]:
@@ -203,6 +231,7 @@ class TextSplitter:
             # Avoid infinite loop - ensure we make progress
             if split_pos == 0:
                 split_pos = max(1, best_pos)
+            split_pos = _outside_placeholder(remaining, split_pos)
 
             segments.append(remaining[:split_pos])
             remaining = remaining[split_pos:].lstrip()

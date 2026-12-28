@@ -653,8 +653,8 @@ same class of problem.
 
 ### [ ] 5.4 — Discussion #249: expose chunk size in the CLI and the UI
 
-`MIN_CHUNK_SIZE`, `MAX_CHUNK_SIZE` and `MAX_TOKENS_PER_CHUNK` already exist as `.env`-only settings
-(`src/config.py:317-318`, `:341`, `:655-659`). There is no `translate.py` flag and no UI field, so the
+`MAX_TOKENS_PER_CHUNK` already exists as a `.env` setting
+(`src/config.py`). There is no `translate.py` flag and no UI field, so the
 knob is undiscoverable. Cheap win, and it also answers the recurring class of question behind #174.
 **Effort.** S.
 

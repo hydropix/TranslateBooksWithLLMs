@@ -74,7 +74,7 @@ class TestStripHallucinatedMarkup:
 def test_sentence_split_keeps_closer_with_its_sentence():
     paragraph = ("He said <i>Hello there. How are you?</i> Then he left. "
                  "<em>Fine.</em> End of it all here, finally.")
-    pieces = plain_pipeline.build_plain_segments([paragraph], 20, keep_emphasis=True)
+    pieces = plain_pipeline.build_plain_segments([paragraph], 20)
     assert len(pieces) > 1 and all(p['partial'] for p in pieces)
     joined = " ".join(p['text'] for p in pieces)
     assert "you?</i> Then" in joined
@@ -82,12 +82,6 @@ def test_sentence_split_keeps_closer_with_its_sentence():
     assert not any(p['text'].startswith("</") for p in pieces)
     # Nothing but whitespace moved.
     assert joined.split() == paragraph.split()
-
-
-def test_sentence_split_default_path_unchanged():
-    paragraph = "One sentence here. </i> Two more words here. Three is the last one."
-    assert (plain_pipeline.build_plain_segments([paragraph], 10)
-            == plain_pipeline.build_plain_segments([paragraph], 10, keep_emphasis=False))
 
 
 # ---------------------------------------------------------------------------

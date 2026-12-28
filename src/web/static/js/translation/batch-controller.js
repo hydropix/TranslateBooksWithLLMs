@@ -14,6 +14,7 @@ import { ApiKeyUtils } from '../utils/api-key-utils.js';
 import { StatusManager } from '../utils/status-manager.js';
 import { ProgressManager } from './progress-manager.js';
 import { renderTranslationTitle } from './progress-title.js';
+import { BatchIssues } from './batch-issues.js';
 import { FileUpload, generateOutputFilename } from '../files/file-upload.js';
 import { TranslationTracker } from './translation-tracker.js';
 import { PreflightModal } from '../ui/preflight-modal.js';
@@ -30,6 +31,16 @@ function earlyValidationFail(message) {
     return false;
 }
 
+
+/** Statuses of files that never started and may be sent again as they are. */
+const RETRYABLE_START_FAILURES = new Set(['Error: Missing API key', 'Initiation Error']);
+
+/** API key check of the selected provider: `{valid, message}`. */
+function validateApiKey() {
+    const provider = DomHelpers.getValue('llmProvider');
+    const endpoint = provider === 'openai' ? DomHelpers.getValue('openaiEndpoint') : '';
+    return ApiKeyUtils.validateForProvider(provider, endpoint);
+}
 
 /**
  * Get translation configuration from form
@@ -103,6 +114,9 @@ function getTranslationConfig(file) {
         deepseek_api_key: provider === 'deepseek' ? ApiKeyUtils.getValue('deepseekApiKey') : '',
         poe_api_key: provider === 'poe' ? ApiKeyUtils.getValue('poeApiKey') : '',
         nim_api_key: provider === 'nim' ? ApiKeyUtils.getValue('nimApiKey') : '',
+        // Every open tab shares the saved queue and may submit its next file:
+        // the server starts one job per queue entry.
+        skip_if_submitted: true,
         input_filename: file.name,
         output_filename: resolvedOutputFilename,
         file_type: file.fileType,
@@ -183,6 +197,13 @@ export const BatchController = {
 
         if (isBatchActive || filesToProcess.length === 0) return;
 
+        for (const file of filesToProcess.filter(f => RETRYABLE_START_FAILURES.has(f.status))) {
+            updateFileStatusInList(file.name, 'Queued');
+        }
+        if (!filesToProcess.some(f => f.status === 'Queued')) {
+            return earlyValidationFail(t('translation:batch_nothing_to_start'));
+        }
+
         // Validate configuration
         let sourceLanguageVal = DomHelpers.getValue('sourceLang');
         if (sourceLanguageVal === 'Other') {
@@ -220,6 +241,11 @@ export const BatchController = {
             }
         }
 
+        const apiKeyValidation = validateApiKey();
+        if (!apiKeyValidation.valid) {
+            return earlyValidationFail(apiKeyValidation.message);
+        }
+
         let filesUpdated = false;
         for (const file of filesToProcess) {
             if (file.status !== 'Queued') continue;
@@ -245,7 +271,8 @@ export const BatchController = {
 
         StateManager.setState('translation.isBatchActive', true);
 
-        const queuedFilesCount = filesToProcess.filter(f => f.status === 'Queued').length;
+        // Read again: files may have been added while the modal was open.
+        const queuedFilesCount = (StateManager.getState('files.toProcess') || []).filter(f => f.status === 'Queued').length;
 
         // Update UI
         const translateBtn = DomHelpers.getElement('translateBtn');
@@ -261,15 +288,53 @@ export const BatchController = {
         }
 
         MessageLogger.clearAlerts();
-        // Files that could not even be submitted in this batch. Their error
-        // message must stay on screen instead of being replaced by the
-        // success "batch completed" banner.
-        this._startFailures = 0;
+        BatchIssues.clear();
         MessageLogger.addLog(t('translation:batch_started_log', { count: queuedFilesCount }));
         MessageLogger.showMessage(t('translation:batch_initiated', { count: queuedFilesCount }), 'info');
 
         // Start processing queue
         this.processNextFileInQueue();
+    },
+
+    /**
+     * Leave the running state: the Start button is usable again.
+     * @private
+     */
+    _leaveBatch() {
+        StateManager.setState('translation.isBatchActive', false);
+        StateManager.setState('translation.currentJob', null);
+        TranslationTracker.setQueueJob(null);
+
+        const translateBtn = DomHelpers.getElement('translateBtn');
+        if (translateBtn) {
+            const filesToProcess = StateManager.getState('files.toProcess') || [];
+            translateBtn.disabled = filesToProcess.length === 0 || !StatusManager.isConnected();
+            translateBtn.innerHTML = t('translation:start_batch_with_icon');
+        }
+        DomHelpers.hide('interruptBtn');
+    },
+
+    /**
+     * Announce the end of the batch. When a file failed or came out incomplete,
+     * its own message stays on screen instead of the success banner.
+     * @private
+     */
+    _announceEnd() {
+        const issues = BatchIssues.list();
+        BatchIssues.clear();
+        MessageLogger.addLog(t('translation:batch_completed_log'));
+        if (issues.length === 0) {
+            MessageLogger.showMessage(t('translation:batch_completed'), 'success');
+            DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_title'));
+            return;
+        }
+        const lines = issues.map(issue => issue.message);
+        if (issues.length > 1) {
+            lines.unshift(t('translation:batch_completed_with_issues', { count: issues.length }));
+        }
+        MessageLogger.showMessage(lines.join('\n'),
+            issues.some(issue => issue.type === 'error') ? 'error' : 'info');
+        DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_with_issues_title'));
     },
 
     /**
@@ -283,23 +348,18 @@ export const BatchController = {
         const fileToTranslate = filesToProcess.find(f => f.status === 'Queued');
 
         if (!fileToTranslate) {
-            StateManager.setState('translation.isBatchActive', false);
-            StateManager.setState('translation.currentJob', null);
+            this._leaveBatch();
+            this._announceEnd();
+            return;
+        }
 
-            const translateBtn = DomHelpers.getElement('translateBtn');
-            if (translateBtn) {
-                translateBtn.disabled = filesToProcess.length === 0 || !StatusManager.isConnected();
-                translateBtn.innerHTML = t('translation:start_batch_with_icon');
-            }
-
-            DomHelpers.hide('interruptBtn');
-
-            if (!this._startFailures) {
-                MessageLogger.showMessage(t('translation:batch_completed'), 'success');
-            }
-            this._startFailures = 0;
-            MessageLogger.addLog(t('translation:batch_completed_log'));
-            DomHelpers.setText('currentFileProgressTitle', t('translation:batch_completed_title'));
+        // The key was there at the start of the batch, but may have been cleared
+        // since. Every other file would fail the same way: stop here and keep
+        // them all queued for the next Start.
+        const apiKeyValidation = validateApiKey();
+        if (!apiKeyValidation.valid) {
+            this._leaveBatch();
+            earlyValidationFail(apiKeyValidation.message);
             return;
         }
 
@@ -318,29 +378,17 @@ export const BatchController = {
 
         this.updateTranslationTitle(fileToTranslate);
         ProgressManager.show();
-        MessageLogger.addLog(t('translation:starting_translation_log', { name: fileToTranslate.name, type: fileToTranslate.fileType.toUpperCase() }));
+        MessageLogger.addLog(t('translation:starting_translation_log', { name: fileToTranslate.name, type: fileToTranslate.fileType.toUpperCase() }),
+            { fileName: fileToTranslate.name });
         updateFileStatusInList(fileToTranslate.name, 'Preparing...');
-
-        const provider = DomHelpers.getValue('llmProvider');
-        const endpoint = provider === 'openai' ? DomHelpers.getValue('openaiEndpoint') : '';
-        const apiKeyValidation = ApiKeyUtils.validateForProvider(provider, endpoint);
-
-        if (!apiKeyValidation.valid) {
-            MessageLogger.addLog(t('translation:api_key_error_log', { message: apiKeyValidation.message }));
-            MessageLogger.showMessage(apiKeyValidation.message, 'error');
-            updateFileStatusInList(fileToTranslate.name, 'Error: Missing API key');
-            this._startFailures = (this._startFailures || 0) + 1;
-            StateManager.setState('translation.currentJob', null);
-            this.processNextFileInQueue();
-            return;
-        }
 
         // Validate file path
         if (!fileToTranslate.filePath && !fileToTranslate.content) {
             MessageLogger.addLog(t('translation:critical_no_path_log', { name: fileToTranslate.name }));
-            MessageLogger.showMessage(t('translation:critical_no_path_msg', { name: fileToTranslate.name }), 'error');
+            const pathError = t('translation:critical_no_path_msg', { name: fileToTranslate.name });
+            MessageLogger.showMessage(pathError, 'error');
             updateFileStatusInList(fileToTranslate.name, 'Path Error');
-            this._startFailures = (this._startFailures || 0) + 1;
+            BatchIssues.add(fileToTranslate.name, pathError, 'error');
             StateManager.setState('translation.currentJob', null);
             this.processNextFileInQueue();
             return;
@@ -356,6 +404,7 @@ export const BatchController = {
                 translationId: data.translation_id
             });
             TranslationTracker.registerOwnedJob(data.translation_id);
+            TranslationTracker.setQueueJob(data.translation_id);
 
             fileToTranslate.translationId = data.translation_id;
             updateFileStatusInList(fileToTranslate.name, 'Submitted', data.translation_id);
@@ -371,18 +420,30 @@ export const BatchController = {
             });
 
             this.updateTranslationTitle(fileToTranslate);
-            MessageLogger.addLog(t('translation:submitted_log', { name: fileToTranslate.name }));
+            MessageLogger.addLog(t('translation:submitted_log', { name: fileToTranslate.name }),
+                { fileName: fileToTranslate.name });
             this.removeFileFromProcessingList(fileToTranslate.name);
 
             const event = new CustomEvent('translationStarted', { detail: { file: fileToTranslate, translationId: data.translation_id } });
             window.dispatchEvent(event);
 
+            if (data.already_submitted) {
+                // Another tab was first: follow its job. It may even be over,
+                // and its last event will not come again.
+                const text = t('translation:already_submitted', { name: fileToTranslate.name });
+                MessageLogger.addLog(text, { fileName: fileToTranslate.name });
+                await TranslationTracker.resyncCurrentJob();
+                const followed = StateManager.getState('translation.currentJob')?.translationId;
+                if (followed !== data.translation_id) MessageLogger.showMessage(text, 'info');
+            }
+
         } catch (error) {
             const errorText = describeApiError(error);
             MessageLogger.addLog(t('translation:init_error_log', { name: fileToTranslate.name, error: errorText }));
-            MessageLogger.showMessage(t('translation:init_error_msg', { name: fileToTranslate.name, error: errorText }), 'error');
+            const startError = t('translation:init_error_msg', { name: fileToTranslate.name, error: errorText });
+            MessageLogger.showMessage(startError, 'error');
             updateFileStatusInList(fileToTranslate.name, 'Initiation Error');
-            this._startFailures = (this._startFailures || 0) + 1;
+            BatchIssues.add(fileToTranslate.name, startError, 'error');
             StateManager.setState('translation.currentJob', null);
             this.processNextFileInQueue();
         }
@@ -408,7 +469,7 @@ export const BatchController = {
         if (fileIndex !== -1) {
             filesToProcess.splice(fileIndex, 1);
             StateManager.setState('files.toProcess', filesToProcess);
-            MessageLogger.addLog(t('translation:file_removed_log', { name: filename }));
+            MessageLogger.addLog(t('translation:file_removed_log', { name: filename }), { fileName: filename });
             // Notify file list change to update UI and persist to localStorage
             FileUpload.notifyFileListChanged();
         }

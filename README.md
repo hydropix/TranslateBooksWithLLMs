@@ -209,9 +209,14 @@ PARALLEL_TRANSLATIONS=1      # Concurrent chunks (cloud only; Ollama stays at 1)
 <summary><b>Docker</b></summary>
 
 ```bash
-docker build -t translatebook .
-docker run -p 5000:5000 -v $(pwd)/translated_files:/app/translated_files translatebook
+docker build -f deployment/Dockerfile -t translatebook .
+docker run -d -p 127.0.0.1:5000:5000 \
+  -v $(pwd)/translated_files:/app/translated_files \
+  -v $(pwd)/data:/app/data \
+  translatebook
 ```
+
+Then open `http://localhost:5000`. Only this computer can open it: with `-p 5000:5000`, every device that can reach the port can too, without a password.
 
 See [docs/DOCKER.md](docs/DOCKER.md) for more options.
 

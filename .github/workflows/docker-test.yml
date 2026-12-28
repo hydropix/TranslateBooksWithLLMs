@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'translation_api.py'
       - 'requirements.txt'
+      - 'README.md'
       - '.github/workflows/docker-test.yml'
   pull_request:
     branches: [ main, dev ]
@@ -16,6 +17,8 @@ on:
       - 'src/**'
       - 'translation_api.py'
       - 'requirements.txt'
+      - 'README.md'
+      - '.github/workflows/docker-test.yml'
   workflow_dispatch:  # Allow manual trigger
 
 jobs:
@@ -95,6 +98,24 @@ jobs:
           exit 1
         fi
 
+    # The compose file sets HOST itself. The documented `docker run` relies on
+    # the image: with a loopback bind the health check inside the container
+    # passes while the page is unreachable from outside.
+    - name: Test the documented docker build and docker run
+      run: |
+        docker build -f deployment/Dockerfile -t translatebook .
+        docker run -d --name plain-run -p 127.0.0.1:5001:5000 translatebook
+        for i in $(seq 1 45); do
+          if curl -fs http://localhost:5001/ > /dev/null; then
+            echo "✅ Page reachable after ${i} attempt(s)"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "❌ Page unreachable with a plain docker run"
+        docker logs plain-run
+        exit 1
+
     - name: View container logs (on failure)
       if: failure()
       working-directory: ./deployment
@@ -106,6 +127,7 @@ jobs:
       if: always()
       working-directory: ./deployment
       run: |
+        docker rm -f plain-run || true
         docker compose down -v
 
     - name: Test summary
@@ -120,3 +142,4 @@ jobs:
         echo "  ✅ Container startup"
         echo "  ✅ Health endpoint (HTTP 200, status: ok)"
         echo "  ✅ Web interface (HTTP 200)"
+        echo "  ✅ Plain docker run (page reachable from the host)"

@@ -82,7 +82,7 @@ chmod +x test_docker.sh
    {
      "message": "Translation API is running",
      "status": "ok",
-     "supported_formats": ["txt", "epub", "srt"],
+     "supported_formats": ["txt", "md", "srt", "pgn", "epub", "docx", "pdf", "fb2"],
      "translate_module": "loaded"
    }
    ```

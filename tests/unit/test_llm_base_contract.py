@@ -18,7 +18,7 @@ from src.core.llm import rate_limit_handler
 from src.core.llm.base import LLMProvider, LLMResponse
 from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
 from src.core.llm.exceptions import (
-    ContextOverflowError, ProviderError, RateLimitError, RepetitionLoopError,
+    ContextOverflowError, ProviderAccessError, ProviderError, RateLimitError, RepetitionLoopError,
 )
 from src.core.llm.policy import (
     RetryPolicy, begin_job_retry_policy, current_retry_policy, end_job_retry_policy,
@@ -90,13 +90,67 @@ async def test_timeout_is_retried_with_the_policy_timeout(sleeps):
     assert {r.timeout for r in provider.requests} == {12}
 
 
-@pytest.mark.parametrize("status", [400, 401, 402, 403, 404])
+@pytest.mark.parametrize("status", [400, 403, 404])
 @pytest.mark.asyncio
 async def test_client_errors_fail_fast(sleeps, status):
     provider = ScriptedProvider([_http(status, "nope")])
     assert await provider.generate("hi") is None
     assert len(provider.requests) == 1
     assert sleeps == []
+
+
+# ------------------------------------------------- refused key, no credit
+@pytest.mark.parametrize("error", [
+    _http(401, "nope"),
+    _http(402, "nope"),
+    _http(400, "API key not valid. Please pass a valid API key."),
+    _http(403, "Key limit exceeded (total limit)"),
+    ProviderError("You exceeded your current quota", status_code=429, error_code="insufficient_quota"),
+], ids=["401", "402", "gemini-400", "403-key", "429-unpaid"])
+@pytest.mark.parametrize("keys", [None, "YOUR_API_KEY_HERE"])
+@pytest.mark.asyncio
+async def test_refused_account_raises_after_one_request(sleeps, error, keys):
+    provider = ScriptedProvider([error], keys=keys)
+    with pytest.raises(ProviderAccessError) as info:
+        await provider.generate("hi")
+    assert info.value.provider == "scripted"
+    assert len(provider.requests) == 1
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("message", [
+    "Your chosen model requires moderation and your input was flagged for this API key",
+    "<html>Request blocked</html>",
+])
+@pytest.mark.asyncio
+async def test_403_about_one_text_does_not_stop_the_job(sleeps, message):
+    assert await ScriptedProvider([_http(403, message)]).generate("hi") is None
+
+
+@pytest.mark.asyncio
+async def test_dead_key_is_dropped_and_the_others_carry_on(sleeps):
+    good, bad = "YOUR_API_KEY_HERE_1", "YOUR_API_KEY_HERE_2"
+
+    class TwoKeys(ScriptedProvider):
+        async def _send(self, request):
+            self.requests.append(request)
+            if request.api_key == bad:
+                raise _http(401, "bad key")
+            return _ok()
+
+    provider = TwoKeys([], keys=[bad, good], policy=RetryPolicy(max_attempts=1, jitter=0))
+    for _ in range(4):
+        assert (await provider.generate("hi")).content == "ok"
+    assert [r.api_key for r in provider.requests].count(bad) == 1
+    assert provider.api_key == good
+
+
+@pytest.mark.asyncio
+async def test_all_keys_dead_raises(sleeps):
+    provider = ScriptedProvider([_http(401), _http(402), _http(401)], keys=FAKE_KEYS)
+    with pytest.raises(ProviderAccessError):
+        await provider.generate("hi")
+    assert len({r.api_key for r in provider.requests}) == 3
 
 
 def test_jitter_stays_within_bounds():
@@ -131,6 +185,24 @@ async def test_429_budget_exhaustion_raises_rate_limit_error(sleeps):
 
 
 @pytest.mark.asyncio
+async def test_long_retry_after_pauses_instead_of_sleeping(sleeps):
+    provider = ScriptedProvider([_http(429, headers={"Retry-After": "3600"})],
+                                keys="YOUR_API_KEY_HERE")
+    with pytest.raises(RateLimitError) as info:
+        await provider.generate("hi")
+    assert sleeps == []
+    assert info.value.retry_after == 3600
+
+
+@pytest.mark.asyncio
+async def test_long_retry_after_on_one_key_still_rotates(sleeps):
+    provider = ScriptedProvider([_http(429, headers={"Retry-After": "3600"}), _ok()],
+                                keys=FAKE_KEYS)
+    assert (await provider.generate("hi")).content == "ok"
+    assert sleeps == []
+
+
+@pytest.mark.asyncio
 async def test_keyless_429_pauses_after_the_attempts(sleeps):
     provider = ScriptedProvider([_http(429)] * 3)
     with pytest.raises(RateLimitError) as info:
@@ -161,6 +233,8 @@ async def test_auth_billing_and_rate_limit_are_never_overflow(sleeps, status):
     provider = ScriptedProvider([error] * 3)
     try:
         await provider.generate("hi")
+    except ProviderAccessError:
+        assert status in (401, 402)
     except RateLimitError:
         assert status == 429
     except ContextOverflowError:  # pragma: no cover - the failure being tested

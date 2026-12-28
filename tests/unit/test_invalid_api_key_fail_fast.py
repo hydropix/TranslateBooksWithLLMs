@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from src.core.llm.exceptions import ProviderAccessError
 from src.core.llm.providers.deepseek import DeepSeekProvider
 from src.core.llm.providers.mistral import MistralProvider
 
@@ -35,10 +36,10 @@ async def test_invalid_api_key_is_not_retried(monkeypatch, caplog, provider_clas
     sleep = AsyncMock()
     monkeypatch.setattr("asyncio.sleep", sleep)
 
-    result = await provider.generate("Hello")
+    with pytest.raises(ProviderAccessError):
+        await provider.generate("Hello")
 
     output = caplog.text
-    assert result is None
     assert client.post.await_count == 1
     sleep.assert_not_awaited()
     assert f"[{label}] HTTP 401" in output

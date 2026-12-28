@@ -157,6 +157,9 @@ class GenericTranslator:
                 if log_callback:
                     log_callback("prepare_failed", "Failed to prepare file for translation")
                 return False
+            if log_callback:
+                for warning in self.adapter.warnings:
+                    log_callback("input_warning", f"⚠️ {warning}")
 
             # 2. Get translation units
             units = self.adapter.get_translation_units()
@@ -186,6 +189,7 @@ class GenericTranslator:
                     checkpoint_data, units, log_callback
                 )
                 total_units = len(units)
+                self._follow_moved_units(checkpoint_data, units)
                 await self.adapter.resume_from_checkpoint(checkpoint_data)
                 # Pending work is derived from per-chunk statuses, not from the
                 # progress pointer: the pointer advances past failed units, so
@@ -627,6 +631,43 @@ class GenericTranslator:
         if not await self.adapter.prepare_for_translation():
             raise RuntimeError("Could not re-split the input with the checkpoint's chunking parameters")
         return self.adapter.get_translation_units()
+
+    def _follow_moved_units(self, checkpoint_data, units) -> None:
+        """Give each stored translation the position its source text has now.
+
+        A new version may cut one passage differently, which shifts every unit
+        after it. Without this, all of them would be translated (and paid)
+        again although their text is unchanged. Moved units are saved again
+        at once, because later saves overwrite the rows of their old position.
+        """
+        def usable(chunk):
+            return (chunk.get('status') == 'completed' and chunk.get('translated_text')
+                    and chunk.get('original_text') is not None)
+
+        by_index = {c.get('chunk_index'): c for c in checkpoint_data.get('chunks', []) if usable(c)}
+        by_source = {c['original_text']: c for c in by_index.values()}
+        moved = []
+        for i, unit in enumerate(units):
+            if i in by_index and by_index[i]['original_text'] == unit.content:
+                continue
+            stored = by_source.get(unit.content)
+            if stored is not None:
+                moved.append({**stored, 'chunk_index': i, 'chunk_data': unit.metadata})
+        if not moved:
+            return
+        taken = {c['chunk_index'] for c in moved}
+        checkpoint_data['chunks'] = [
+            c for c in checkpoint_data['chunks'] if c.get('chunk_index') not in taken
+        ] + moved
+        for chunk in moved:
+            self.checkpoint_manager.save_checkpoint(
+                translation_id=self.translation_id,
+                chunk_index=chunk['chunk_index'],
+                original_text=chunk['original_text'],
+                translated_text=chunk['translated_text'],
+                chunk_data=chunk['chunk_data'],
+                total_chunks=len(units),
+            )
 
     def _open_raw_response_log(self, log_callback: Optional[Callable]):
         """Open the job's raw-response file next to the checkpoint database.

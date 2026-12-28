@@ -1173,6 +1173,19 @@ select.form-control {
     gap: 0.75rem;
 }
 
+/* A file name without spaces would otherwise widen the whole page on a phone,
+   and push the dialogs centred on it off the screen. */
+#currentFileProgressTitle,
+.active-translation-warning,
+.message {
+    overflow-wrap: anywhere;
+}
+
+/* One line per file at the end of a batch with failures. */
+.message-text {
+    white-space: pre-line;
+}
+
 .progress-section h3 .material-symbols-outlined {
     color: var(--text-muted-light);
     font-size: 1.1rem;
@@ -2824,6 +2837,22 @@ input[type="range"].tts-slider {
 
 .completion-card__stat--warn {
     color: #d97706;
+}
+
+/* A text file whose encoding was guessed (file list, completion card). */
+.source-encoding-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+.source-encoding-notice .material-symbols-outlined {
+    font-size: 1.1rem;
+    color: #f59e0b;
 }
 
 /* Quality-warning block displayed inside the completion card when the run
@@ -5258,6 +5287,78 @@ html.dark .sample-badge-fallback {
    - Start spans the full width: it is the tier-1 action of the screen.
    ======================================== */
 @media (max-width: 768px) {
+    /* Queue rows: name and remove button first, the other buttons below. */
+    .file-item-header {
+        flex-wrap: wrap;
+    }
+
+    .file-item-header .file-info {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .file-item-header .file-remove-btn {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .file-item-header .file-side-actions {
+        order: 1;
+        flex: 1 0 100%;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .file-item-controls label {
+        max-width: 100%;
+    }
+
+    .file-item-controls select {
+        min-width: 0;
+    }
+
+    /* Paused translation cards: the file name takes the full width and wraps,
+       the buttons and dates go below. !important beats the inline styles. */
+    .resumable-job-head,
+    .resumable-job-actions,
+    .resumable-job-foot,
+    .resumable-job-dates {
+        flex-wrap: wrap;
+    }
+
+    .resumable-job-info,
+    .resumable-job-actions {
+        flex: 1 0 100% !important;
+    }
+
+    .resumable-job-name {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+
+    .resumable-job-actions .btn {
+        flex: 1 1 auto;
+    }
+
+    .resumable-job-foot,
+    .resumable-job-dates {
+        gap: 4px 20px !important;
+    }
+
+    .resumable-job-foot .resume-change-model {
+        min-height: 40px;
+    }
+
+    /* "Change model" panel: provider above model, in a column allowed to be
+       narrower than the model name (a plain 1fr is not). */
+    .model-override-panel .provider-model-picker {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .model-override-panel__original {
+        overflow-wrap: anywhere;
+    }
+
     body {
         padding-left: 0.75rem;
         padding-right: 0.75rem;

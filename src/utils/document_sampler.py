@@ -16,6 +16,8 @@ from pathlib import Path
 
 from lxml import etree
 
+from src.utils.text_decoding import decode_text
+
 TEXT_EXTS: frozenset[str] = frozenset({'.txt', '.srt', '.md', '.markdown'})
 RICH_EXTS: frozenset[str] = frozenset({'.epub', '.docx', '.pdf'})
 SUPPORTED_EXTS: frozenset[str] = TEXT_EXTS | RICH_EXTS
@@ -35,10 +37,7 @@ _OPF_NS = {
 
 
 def _decode_text(data: bytes) -> str:
-    try:
-        return data.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        return data.decode('utf-8', errors='replace')
+    return decode_text(data, errors='replace').removeprefix('\ufeff')
 
 
 def _extract_epub_full_text(file_data: bytes, hard_cap: int) -> str | None:

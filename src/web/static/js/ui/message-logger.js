@@ -160,11 +160,22 @@ export const MessageLogger = {
 
     /**
      * Add entry to activity log with smart consolidation
-     * @param {string} message - Log message
+     * @param {string} message - Log message; a job's own lines start with "[file name] "
+     * @param {Object} [options]
+     * @param {string} [options.fileName] - File the message is about. Its name
+     *   is ignored by the filters, whatever words the title contains.
+     * @param {string} [options.level] - Server log level ('ERROR', 'WARNING', ...)
      */
-    addLog(message) {
-        // Filter out verbose/technical messages
-        if (this.shouldFilterLog(message)) {
+    addLog(message, { fileName = '', level = '' } = {}) {
+        const prefix = fileName ? `[${fileName}] ` : '';
+        const prefixed = prefix && message.startsWith(prefix);
+        const body = prefixed ? message.slice(prefix.length) : message;
+        // Multi-line summaries are always shown whole.
+        const ownLine = prefixed && !body.includes('\n');
+        const isProblem = /^(ERROR|CRITICAL|WARNING)$/i.test(level) || /^\s*(❌|⚠️|✗)/.test(body);
+
+        // Filter out verbose/technical messages, never errors or warnings
+        if (!isProblem && this.shouldFilterLog(fileName ? body.split(fileName).join('') : body)) {
             return;
         }
 
@@ -174,12 +185,7 @@ export const MessageLogger = {
             return;
         }
 
-        // Extract file name from message if present (format: [filename] message)
-        const fileNameMatch = message.match(/^\[([^\]]+)\]\s+(.+)$/);
-        if (fileNameMatch) {
-            const fileName = fileNameMatch[1];
-            const actualMessage = fileNameMatch[2];
-
+        if (ownLine) {
             // Update current file being processed
             if (this.currentFileName !== fileName) {
                 this.currentFileName = fileName;
@@ -187,13 +193,13 @@ export const MessageLogger = {
             }
 
             // Consolidate progress/chunk messages
-            if (this.shouldConsolidateMessage(actualMessage)) {
-                this.updateProgressLog(fileName, actualMessage);
+            if (!isProblem && this.shouldConsolidateMessage(body)) {
+                this.updateProgressLog(fileName, body);
                 return;
             }
 
             // For important messages, create new log entry
-            if (this.isImportantMessage(actualMessage)) {
+            if (isProblem || this.isImportantMessage(body)) {
                 this._createLogEntry(message);
             }
         } else {

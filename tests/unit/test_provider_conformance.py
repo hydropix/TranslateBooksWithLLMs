@@ -15,7 +15,7 @@ import pytest
 
 from src.core.llm import base as base_mod
 from src.core.llm.cost_tracker import begin_job_cost_tracking, end_job_cost_tracking
-from src.core.llm.exceptions import ContextOverflowError
+from src.core.llm.exceptions import ContextOverflowError, ProviderAccessError
 from src.core.llm.policy import RetryPolicy
 from src.core.llm.thinking.behavior import ThinkingBehavior
 
@@ -152,7 +152,8 @@ async def test_unauthorized_fails_fast(name):
     provider = _build(name)
     sent = _attach(provider, [httpx.Response(401, json={"error": {"message": "bad key"}})])
     try:
-        assert await provider.generate("Translate this") is None
+        with pytest.raises(ProviderAccessError):
+            await provider.generate("Translate this")
     finally:
         await provider.close()
     assert len(sent) == 1

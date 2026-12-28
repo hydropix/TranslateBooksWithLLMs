@@ -87,17 +87,19 @@ class Fb2Document:
     tree: etree._ElementTree
     source_encoding: str
     blocks: List[Fb2Block]
+    warnings: List[str] = field(default_factory=list)  # defects of the source to report
 
     @property
     def root(self) -> etree._Element:
         return self.tree.getroot()
 
 
-def decode_fb2(data: bytes) -> Tuple[str, str]:
+def decode_fb2(data: bytes, warnings: Optional[List[str]] = None) -> Tuple[str, str]:
     """Decode raw FB2 bytes into text without its XML declaration.
 
     The encoding comes from a BOM, else from the XML declaration (many FB2
-    files are windows-1251), else UTF-8.
+    files are windows-1251), else UTF-8. Bytes that encoding cannot read become
+    U+FFFD; ``warnings`` receives a sentence saying so.
 
     Returns:
         ``(text, encoding)``
@@ -115,8 +117,15 @@ def decode_fb2(data: bytes) -> Tuple[str, str]:
             encoding = 'utf-8'
     try:
         text = data.decode(encoding)
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as error:
         text = data.decode(encoding, errors='replace')
+        if warnings is not None:
+            already_there = data.decode(encoding, errors='ignore').count('\ufffd')
+            line = data.count(b'\n', 0, error.start) + 1
+            warnings.append(
+                f"{text.count(chr(0xfffd)) - already_there} unreadable character(s) replaced "
+                f"by '\ufffd', the first one on line {line}: the file is damaged or is not really "
+                f"{encoding.upper()} text")
     if text.startswith('﻿'):
         text = text[1:]
     return _DECLARATION_RE.sub('', text, count=1).lstrip(), encoding
@@ -124,7 +133,8 @@ def decode_fb2(data: bytes) -> Tuple[str, str]:
 
 def parse_fb2(data: bytes) -> Fb2Document:
     """Parse FB2 bytes and collect their translatable blocks."""
-    text, encoding = decode_fb2(data)
+    warnings: List[str] = []
+    text, encoding = decode_fb2(data, warnings)
     try:
         root = etree.fromstring(text.encode('utf-8'), _parser())
     except etree.XMLSyntaxError as e:
@@ -132,7 +142,8 @@ def parse_fb2(data: bytes) -> Fb2Document:
     if _local(root) != 'FictionBook':
         raise Fb2Error(f"root element is <{_local(root)}>, expected <FictionBook>")
     tree = root.getroottree()
-    return Fb2Document(tree=tree, source_encoding=encoding, blocks=collect_blocks(root))
+    return Fb2Document(tree=tree, source_encoding=encoding, blocks=collect_blocks(root),
+                       warnings=warnings)
 
 
 def _is_kept_inline(element) -> bool:

@@ -13,7 +13,8 @@ Pipeline (same machinery as DOCX and EPUB):
 """
 
 import os
-from typing import Any, Callable, Dict, Optional
+import re
+from typing import Any, Callable, Dict, List, Optional
 
 from ..job import JobConfig, JobContext
 from ..progress import ProgressReporter
@@ -82,9 +83,9 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
                        chunks, global_tag_map, log: Callable[[str, str], None]):
     """The saved partial state of this file, when it still describes it.
 
-    The fresh chunking is deterministic, so a state whose chunks or tag map
-    differ was written for another file (or another chunk size) and is not
-    replayed.
+    A state whose text or tag map differs was written for another file and is not
+    replayed. The cuts may differ (other version, other chunk size): the ones of
+    the state are used then.
     """
     if not (checkpoint_manager and translation_id):
         return None
@@ -92,8 +93,7 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
     if state is None:
         return None
     from src.core.common.plain_text_checkpoint import is_plain_text_state
-    same_chunks = [c.get('text') for c in state.chunks or []] == [c.get('text') for c in chunks]
-    if is_plain_text_state(state) or not same_chunks or state.global_tag_map != global_tag_map:
+    if is_plain_text_state(state) or not _same_text(state.chunks or [], chunks) or state.global_tag_map != global_tag_map:
         log("fb2_resume_ignored",
             "⚠️ Checkpoint does not match this FB2 file; starting over")
         return None
@@ -104,6 +104,8 @@ def _load_resume_state(checkpoint_manager, translation_id, file_href,
 
 async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_manager,
                          max_retries: int, parallel_workers: int) -> Dict[str, Any]:
+    from src.core.chunking.reassembly import join_inline
+    from src.core.epub.body_reassembly import escape_stray_markup
     from src.core.epub.chunk_loop import translate_chunks
     from src.core.epub.chunk_settings import ChunkLoopSettings
     from src.core.epub.container import TranslationContainer
@@ -124,6 +126,8 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
         raise RuntimeError(f"Could not read the FB2 file: {e}") from e
     log("fb2_parsed", f"FB2 ({document.source_encoding}): "
                       f"{len(document.blocks)} text blocks to translate")
+    for warning in document.warnings:
+        log("input_warning", f"⚠️ {warning}")
 
     bilingual = bool(job.bilingual_output)
     file_href = os.path.basename(job.input_path)
@@ -144,6 +148,7 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
     resume_state = _load_resume_state(ctx.checkpoint_manager, ctx.translation_id,
                                       file_href, chunks, global_tag_map, log)
     if resume_state is not None:
+        chunks = resume_state.chunks  # an older version may have cut the text elsewhere
         translated_chunks = list(resume_state.translated_chunks)
         start_index = resume_state.current_chunk_index
         chunk_statuses = resume_state.chunk_statuses
@@ -186,14 +191,18 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
             return {'success': False, 'stats': stats.to_dict(), 'output_path': None,
                     'interrupted': True}
 
-        stats.report_document_end(ProgressReporter(ctx.stats_callback))
-        restored = preserver.restore_tags(''.join(translated_chunks), global_tag_map)
+        # "<Fire Ball>" typed in the book is text, not a tag.
+        restored = preserver.restore_tags(
+            escape_stray_markup(join_inline(translated_chunks)), global_tag_map)
         failed = apply_translations(document, split_translated_html(restored),
                                     bilingual=bilingual)
         if failed:
             log("fb2_blocks_kept",
                 f"⚠️ {len(failed)} of {len(document.blocks)} FB2 blocks could not be "
                 f"rebuilt from the translation and keep their source text")
+            _mark_chunks_untranslated(_chunks_of_blocks(failed, chunks, global_tag_map),
+                                      stats, ctx, file_href)
+        stats.report_document_end(ProgressReporter(ctx.stats_callback))
     else:
         log("no_content", "No content to translate")
 
@@ -207,6 +216,52 @@ async def _translate_fb2(job: JobConfig, ctx: JobContext, llm_client, context_ma
     _drop_finished_state(ctx.checkpoint_manager, ctx.translation_id, file_href)
 
     return {'success': True, 'stats': stats.to_dict(), 'output_path': job.output_path}
+
+
+def _same_text(first: List[Dict[str, Any]], second: List[Dict[str, Any]]) -> bool:
+    """True when two lists of chunks cut the same text, wherever the cuts are."""
+    from src.core.epub.placeholder_renumberer import globalize_chunks
+
+    # Whitespace aside: a cut may drop some of it.
+    return (''.join(''.join(globalize_chunks(first)).split())
+            == ''.join(''.join(globalize_chunks(second)).split()))
+
+
+def _chunks_of_blocks(blocks: List[int], chunks: List[Dict[str, Any]],
+                      global_tag_map: Dict[str, str]) -> List[int]:
+    """Indices of the chunks holding any part of the given FB2 blocks."""
+    # Global placeholder number -> blocks whose <p data-b="N"> it opens.
+    opened = {int(re.search(r'\d+', placeholder).group()):
+              [int(n) for n in re.findall(r'<p data-b="(\d+)">', markup)]
+              for placeholder, markup in global_tag_map.items()}
+    wanted, found, current = set(blocks), set(), None
+    for index, chunk in enumerate(chunks):
+        if current in wanted:
+            found.add(index)  # the block runs on from the previous chunk
+        for number in chunk['global_indices']:
+            for block in opened.get(number, ()):
+                current = block
+                if block in wanted:
+                    found.add(index)
+    return sorted(found)
+
+
+def _mark_chunks_untranslated(indices: List[int], stats, ctx: JobContext, file_href: str) -> None:
+    """Count chunks whose text could not be used, and let a resume retry them."""
+    from src.core.epub.xhtml_translation_state import CHUNK_UNTRANSLATED
+
+    stats.fallback_used += len(indices)
+    for index in indices:
+        stats.chunk_outcomes[index] = CHUNK_UNTRANSLATED
+    if not (ctx.checkpoint_manager and ctx.translation_id):
+        return
+    state = ctx.checkpoint_manager.load_xhtml_partial_state(ctx.translation_id, file_href)
+    if state is None or not state.chunk_statuses:
+        return
+    for index in indices:
+        state.chunk_statuses[index] = CHUNK_UNTRANSLATED
+    state.stats = stats.to_dict()
+    ctx.checkpoint_manager.save_xhtml_partial_state(ctx.translation_id, file_href, state)
 
 
 def _drop_finished_state(checkpoint_manager, translation_id, file_href) -> None:

@@ -13,7 +13,7 @@ import re
 import pytest
 
 from src.config import INPUT_TAG_IN, INPUT_TAG_OUT, TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, ProviderAccessError, RateLimitError
 from src.core.srt_processor import SRTProcessor
 from tests.job_helpers import make_ctx, make_job
 
@@ -40,7 +40,8 @@ class FakeLLMClient:
     tell which cues were actually sent to the LLM.
     """
 
-    def __init__(self, fail_at_call=None):
+    def __init__(self, fail_at_call=None, error=RateLimitError):
+        self.error = error
         self.fail_at_call = fail_at_call
         self.calls = 0
         self.seen = []
@@ -49,7 +50,7 @@ class FakeLLMClient:
         call = self.calls
         self.calls += 1
         if call == self.fail_at_call:
-            raise RateLimitError("429 Too Many Requests", provider="test")
+            raise self.error("429 Too Many Requests", provider="test")
         match = re.search(
             re.escape(INPUT_TAG_IN) + r"\n(.*?)\n" + re.escape(INPUT_TAG_OUT),
             prompt,
@@ -165,7 +166,7 @@ async def test_rate_limit_checkpoint_never_touches_translation_chunks(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_on_first_block_saves_drafts_without_checkpoint(
+async def test_rate_limit_on_first_block_writes_nothing(
     tmp_path, monkeypatch
 ):
     checkpoint = FakeCheckpointManager()
@@ -174,8 +175,18 @@ async def test_rate_limit_on_first_block_saves_drafts_without_checkpoint(
         await _refine(tmp_path, monkeypatch, FakeLLMClient(fail_at_call=0),
                       checkpoint_manager=checkpoint, translation_id="job-1")
 
-    assert _parse(tmp_path / "output.srt") == CUES
+    assert not (tmp_path / "output.srt").exists()
     assert checkpoint.saved == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ModelRejectedError, ProviderAccessError, RateLimitError])
+@pytest.mark.parametrize("refined_blocks", [0, 1])
+async def test_stopped_pass_writes_only_refined_cues(tmp_path, monkeypatch, refined_blocks, error):
+    client = FakeLLMClient(fail_at_call=refined_blocks, error=error)
+    with pytest.raises(error):
+        await _refine(tmp_path, monkeypatch, client)
+    assert (tmp_path / "output.srt").exists() is bool(refined_blocks)
 
 
 @pytest.mark.asyncio

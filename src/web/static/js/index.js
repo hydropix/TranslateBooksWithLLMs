@@ -211,6 +211,7 @@ function wireModuleEvents() {
     LifecycleManager.setDesyncHandlers({
         onTerminalStatus: (data) => TranslationTracker.handleTranslationUpdate(data),
         onJobMissing: () => TranslationTracker.resetUIToIdle(),
+        onJobPaused: (translationId) => TranslationTracker.releasePausedJob(translationId),
     });
 
     WebSocketManager.on('translation_update', (data) => {

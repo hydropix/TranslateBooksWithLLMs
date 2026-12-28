@@ -40,6 +40,9 @@ _INLINE_TAG_NAMES = frozenset({
     'ruby', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup',
     'time', 'tt', 'u', 'var', 'wbr',
 })
+# A comment, CDATA section or processing instruction is one piece of markup,
+# whatever tags it quotes.
+MARKUP_PATTERN = r'<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<[^>]+>'
 _TAG_NAME_RE = re.compile(r'^<\s*/?\s*([A-Za-z][\w:.-]*)')
 
 
@@ -191,7 +194,10 @@ class TagPreserver:
 
         # Split text into segments: tags vs non-tags
         # This preserves the order and allows us to analyze each segment
-        segments = re.split(r'(<[^>]+>)', text)
+        # "[id0]" printed in the book is cut out too: left in the text, it
+        # would be read as one of our placeholders.
+        literal = re.compile(re.sub(r'\((?!\?)', '(?:', self.placeholder_format.pattern))
+        segments = re.split(f'({MARKUP_PATTERN}|{literal.pattern})', text, flags=re.DOTALL)
 
         # Build output by grouping tags and non-translatable content
         merged_segments = []
@@ -205,7 +211,7 @@ class TagPreserver:
             is_tag = segment.startswith('<') and segment.endswith('>')
             is_non_trans = is_non_translatable(segment, standalone_flags[index])
 
-            if is_tag or is_non_trans:
+            if is_tag or is_non_trans or literal.fullmatch(segment):
                 # Add to current group (tags and non-translatable content)
                 current_group.append(segment)
             else:
@@ -235,6 +241,10 @@ class TagPreserver:
         """
         Restore HTML/XML tags from placeholders
 
+        One pass, so a "[id0]" that belongs to the source (it is part of what a
+        placeholder stands for) is never taken for a placeholder in its turn.
+        A placeholder the map does not know was made up by the model: removed.
+
         Args:
             text: Text with placeholders
             tag_map: Dictionary mapping placeholders to original tags
@@ -248,19 +258,15 @@ class TagPreserver:
             >>> preserver.restore_tags('[id0]Hello[id1]', tag_map)
             '<p><span>Hello</span></p>'
         """
-        restored_text = text
-
-        # Sort placeholders by number in reverse order to avoid partial replacements
-        # e.g., replace [id10] before [id1]
-        placeholders = sorted(
-            tag_map.keys(),
-            key=lambda p: self.placeholder_format.parse(p) or 0,
-            reverse=True
+        if not tag_map:
+            return close_initial_letters(text)
+        # The format comes from the map: a resumed state may hold an older one.
+        prefix, suffix = re.fullmatch(r'(.*?)\d+(.*)', next(iter(tag_map))).groups()
+        restored_text = re.sub(
+            rf'{re.escape(prefix)}\d+{re.escape(suffix)}',
+            lambda match: tag_map.get(match.group(0), ''),
+            text,
         )
-
-        for placeholder in placeholders:
-            if placeholder in restored_text:
-                restored_text = restored_text.replace(placeholder, tag_map[placeholder])
 
         return close_initial_letters(restored_text)
 
@@ -288,47 +294,3 @@ class TagPreserver:
         mutated_placeholders = []  # Legacy compatibility
 
         return is_valid, missing_placeholders, mutated_placeholders
-
-    def validate_placeholders_strict(
-        self,
-        translated_text: str,
-        tag_map: Dict[str, str]
-    ) -> Tuple[bool, str]:
-        """
-        Strict validation of placeholders post-translation.
-
-        Validates:
-        1. Correct number of placeholders
-        2. Placeholders appear in sequential order (0, 1, 2, ...)
-
-        Deprecated: Use PlaceholderValidator.validate_strict() instead.
-
-        Args:
-            translated_text: Text with placeholders after translation
-            tag_map: Dictionary mapping placeholders to original tags
-
-        Returns:
-            Tuple of (is_valid, error_message)
-            - is_valid: True if validation passes
-            - error_message: Description of the validation failure (empty if valid)
-        """
-        # Use centralized PlaceholderValidator
-        return PlaceholderValidator.validate_strict(translated_text, tag_map)
-
-    def fix_mutated_placeholders(self, text: str, mutated_placeholders: List[Tuple[str, str]]) -> str:
-        """
-        Attempt to fix common placeholder mutations
-
-        Args:
-            text: Text with mutated placeholders
-            mutated_placeholders: List of (original, mutated) placeholder pairs
-
-        Returns:
-            Text with fixed placeholders
-        """
-        fixed_text = text
-        for original, mutated in mutated_placeholders:
-            fixed_text = fixed_text.replace(mutated, original)
-        return fixed_text
-
-

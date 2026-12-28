@@ -54,5 +54,57 @@ def test_batch_end_does_not_hide_start_errors():
     assert match, "batch_completed banner not found"
     assert "if (" in match.group(1), (
         "the success banner is shown unconditionally and replaces the error "
-        "of a file that failed to start"
+        "of a file that failed"
     )
+
+
+def test_a_long_file_name_cannot_widen_the_page():
+    """Without a space to break at, it pushed a 390 px page to 496 px."""
+    css = (JS.parent / "style.css").read_text(encoding="utf-8")
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    for selector in ("#currentFileProgressTitle", ".active-translation-warning", ".message"):
+        assert any(
+            selector in [part.strip() for part in selectors.split(",")]
+            and "overflow-wrap: anywhere" in body
+            for selectors, body in rules
+        ), f"{selector} does not break a long word"
+
+
+def test_paused_card_shows_the_file_name_on_a_phone():
+    """The buttons shared its row and left the name one letter wide at 390 px."""
+    css = re.sub(r"/\*.*?\*/", "", (JS.parent / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    phone = css.split("@media (max-width: 768px) {", 1)[1].split("\n}", 1)[0]
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", phone)
+    card = (JS / "translation" / "resume-manager.js").read_text(encoding="utf-8")
+    for name, declaration in (
+        ("resumable-job-head", "flex-wrap: wrap"),
+        ("resumable-job-info", "flex: 1 0 100% !important"),
+        ("resumable-job-actions", "flex: 1 0 100% !important"),
+        ("resumable-job-name", "white-space: normal !important"),
+        ("resumable-job-name", "overflow-wrap: anywhere"),
+    ):
+        assert f'class="{name}"' in card, f"{name} is not on the card"
+        assert any(
+            f".{name}" in [part.strip() for part in selectors.split(",")]
+            and declaration in body
+            for selectors, body in rules
+        ), f".{name} misses '{declaration}' on a narrow screen"
+
+
+def test_change_model_panel_fits_a_phone():
+    """Its two columns grew with the model name and left the card at 390 px."""
+    css = re.sub(r"/\*.*?\*/", "", (JS.parent / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    phone = css.split("@media (max-width: 768px) {", 1)[1].split("\n}", 1)[0]
+    rules = {
+        selectors.strip(): body
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", phone)
+    }
+    picker = (JS / "providers" / "provider-model-picker.js").read_text(encoding="utf-8")
+    panel = (JS / "translation" / "model-override-panel.js").read_text(encoding="utf-8")
+    assert 'class="provider-model-picker"' in picker
+    assert 'class="model-override-panel__original"' in panel
+    assert (
+        "grid-template-columns: minmax(0, 1fr) !important"
+        in rules[".model-override-panel .provider-model-picker"]
+    )
+    assert "overflow-wrap: anywhere" in rules[".model-override-panel__original"]

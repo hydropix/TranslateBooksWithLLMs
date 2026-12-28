@@ -12,6 +12,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from lxml import etree
 
+from src.core.chunking.reassembly import join_inline
+
 from .body_serializer import replace_body_content
 from .engine_log import report_error
 from .exceptions import BodyExtractionError, XmlParsingError
@@ -55,7 +57,7 @@ def reconstruct_html(
     # corrupt the document. Escaping before restore_tags() keeps real
     # tags (from the tag map) intact while turning stray brackets into
     # the entities that render as literal "<...>" in the EPUB reader.
-    full_translated_text = escape_stray_markup(''.join(translated_chunks))
+    full_translated_text = escape_stray_markup(join_inline(translated_chunks))
     return tag_preserver.restore_tags(full_translated_text, global_tag_map)
 
 
@@ -84,7 +86,7 @@ def _reconstruct_bilingual(
     # don't corrupt the XML when the body is reinjected.
     orig_full_html = tag_preserver.restore_tags(escape_stray_markup(orig_joined), global_tag_map)
     trans_full_html = tag_preserver.restore_tags(
-        escape_stray_markup(''.join(translated_chunks)), global_tag_map
+        escape_stray_markup(join_inline(translated_chunks)), global_tag_map
     )
 
     interleaved = interleave_bilingual(orig_full_html, trans_full_html)

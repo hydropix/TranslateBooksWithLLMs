@@ -52,10 +52,12 @@ class TestJoinTranslatedChunks:
         """Chunk dicts from older checkpoints have no join_with key."""
         assert join_translated_chunks(["a", "b"], [{}, {}]) == "a\n\nb"
 
-    def test_empty_join_with_falls_back_to_blank_line(self):
-        """An empty join_with after index 0 is treated as missing."""
-        chunks = [{"join_with": ""}, {"join_with": ""}]
-        assert join_translated_chunks(["a", "b"], chunks) == "a\n\nb"
+    def test_empty_join_with_means_the_source_had_nothing_between(self):
+        """Chinese sentences touch each other; their translations must not."""
+        chunks = [{"join_with": ""}] * 3
+        assert join_translated_chunks(["The end.", "Next one.", "“Yes.”"], chunks) == (
+            "The end. Next one. “Yes.”")
+        assert join_translated_chunks(["完了。", "次です。", "はい。"], chunks) == "完了。次です。はい。"
 
     def test_short_chunks_list_falls_back_to_blank_line(self):
         """More parts than chunks still joins on the default separator."""

@@ -27,6 +27,8 @@ class _KeyState:
     the current moment.
     """
     throttled_until: float = 0.0
+    #: The provider refused this key (invalid, no credit): never used again.
+    retired: bool = False
 
 
 class KeyPool:
@@ -95,6 +97,14 @@ class KeyPool:
         return len(self._keys)
 
     @property
+    def live_size(self) -> int:
+        """Number of keys the provider has not refused."""
+        return len(self._live())
+
+    def _live(self) -> List[str]:
+        return [k for k in self._keys if not self._states[k].retired]
+
+    @property
     def provider_name(self) -> str:
         return self._provider_name
 
@@ -104,7 +114,9 @@ class KeyPool:
         Cheap, sync. Used by code paths outside translation (e.g. listing
         available models, context detection) that just need *a* valid key.
         """
-        return self._keys[self._cursor % len(self._keys)]
+        n = len(self._keys)
+        rotation = (self._keys[(self._cursor + offset) % n] for offset in range(n))
+        return next(k for k in rotation if not self._states[k].retired)
 
     def index_of(self, key: str) -> int:
         """1-based index of `key` for human-readable logging. 0 if unknown."""
@@ -128,11 +140,25 @@ class KeyPool:
             for offset in range(n):
                 idx = (self._cursor + offset) % n
                 key = self._keys[idx]
-                if self._states[key].throttled_until <= now:
+                state = self._states[key]
+                if not state.retired and state.throttled_until <= now:
                     self._cursor = (idx + 1) % n
                     return key
             # All throttled — return the one that recovers soonest.
-            return min(self._keys, key=lambda k: self._states[k].throttled_until)
+            return min(self._live(), key=lambda k: self._states[k].throttled_until)
+
+    async def retire(self, key: str) -> bool:
+        """Stop using a key the provider refused; False when it is the last one.
+
+        The last live key stays in the pool, so a later request (credit
+        topped up meanwhile) still has a key to try.
+        """
+        async with self._lock:
+            if not any(k != key for k in self._live()):
+                return False
+            if key in self._states:
+                self._states[key].retired = True
+            return True
 
     async def mark_throttled(self, key: str, until_monotonic: float) -> None:
         """Mark `key` as throttled until `until_monotonic` (`time.monotonic()`).
@@ -149,7 +175,7 @@ class KeyPool:
         """True if at least one key is currently non-throttled."""
         async with self._lock:
             now = time.monotonic()
-            return any(s.throttled_until <= now for s in self._states.values())
+            return any(self._states[k].throttled_until <= now for k in self._live())
 
     async def time_until_next_available(self) -> float:
         """Seconds until the earliest key becomes available.
@@ -159,7 +185,7 @@ class KeyPool:
         async with self._lock:
             now = time.monotonic()
             soonest = min(
-                (s.throttled_until for s in self._states.values()),
+                (self._states[k].throttled_until for k in self._live()),
                 default=now,
             )
             return max(0.0, soonest - now)

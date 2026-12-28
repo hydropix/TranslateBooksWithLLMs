@@ -9,6 +9,7 @@ Covers:
     - base.normalize_api_keys: comma/newline parsing
 """
 import time
+from email.utils import formatdate
 
 import pytest
 
@@ -106,10 +107,30 @@ class TestComputeWaitTime:
         w = compute_wait_time({"X-RateLimit-Reset": str(future_ms)}, attempt=0)
         assert 28 <= w <= 32
 
-    def test_x_ratelimit_reset_capped_at_65(self):
+    def test_x_ratelimit_reset_is_not_capped(self):
+        # The caller pauses on a long wait, so it needs the real one.
         far_future_ms = int((time.time() + 600) * 1000)
         w = compute_wait_time({"X-RateLimit-Reset": str(far_future_ms)}, attempt=0)
-        assert w == 65
+        assert 598 <= w <= 601
+
+    @pytest.mark.parametrize("value, expected", [
+        ("12.5", 13), ("250ms", 1), ("20s", 20), ("1m30s", 90), ("6m0s", 360), ("1h", 3600),
+    ])
+    def test_decimal_and_duration_formats(self, value, expected):
+        assert compute_wait_time({"Retry-After": value}, attempt=0) == expected
+
+    def test_http_date(self):
+        value = formatdate(time.time() + 40, usegmt=True)
+        assert 38 <= compute_wait_time({"Retry-After": value}, attempt=0) <= 41
+
+    def test_reset_in_epoch_seconds_or_delay(self):
+        epoch = str(int(time.time() + 30))
+        assert 28 <= compute_wait_time({"X-RateLimit-Reset": epoch}, attempt=0) <= 31
+        assert compute_wait_time({"X-RateLimit-Reset": "30"}, attempt=0) == 30
+
+    @pytest.mark.parametrize("value", ["nan", "inf", "1x", "-", "9" * 400])
+    def test_unreadable_hint_falls_back(self, value):
+        assert compute_wait_time({"Retry-After": value}, attempt=0) == 4
 
     def test_exp_backoff_fallback(self):
         assert compute_wait_time({}, attempt=0) == 4

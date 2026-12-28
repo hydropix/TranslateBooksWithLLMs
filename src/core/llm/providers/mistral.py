@@ -156,18 +156,3 @@ class MistralProvider(OpenAIChatProvider):
         except Exception as e:
             logger.warning(f"Failed to fetch Mistral models: {e}")
             return self._get_fallback_models()
-
-    def _get_fallback_models(self) -> list:
-        """Return fallback models list when API fetch fails."""
-        return [
-            {
-                "id": m,
-                "name": m,
-                "context_length": self._get_context_limit_for_model(m)
-            }
-            for m in self.FALLBACK_MODELS
-        ]
-
-    def _get_context_limit_for_model(self, model_name: str) -> int:
-        """Get context limit for a specific model name."""
-        return self._context_limit_for(model_name)

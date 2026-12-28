@@ -6,6 +6,10 @@ determining split priorities for HTML-aware chunking.
 import re
 
 
+# The tags quoted in a comment are not markup of the document.
+_COMMENT_RE = re.compile(r'<!--.*?-->', re.DOTALL)
+
+
 class TagClassifier:
     """Classifies HTML tags by type and determines split priorities.
 
@@ -65,7 +69,7 @@ class TagClassifier:
         Returns:
             True if tag is a block closing tag
         """
-        tag_lower = tag.lower()
+        tag_lower = _COMMENT_RE.sub('', tag).lower()
         for bt in self.BLOCK_TAGS:
             if f'</{bt}>' in tag_lower or f'</{bt} ' in tag_lower:
                 return True
@@ -82,7 +86,7 @@ class TagClassifier:
         Returns:
             True if tag is a block opening tag
         """
-        tag_lower = tag.lower()
+        tag_lower = _COMMENT_RE.sub('', tag).lower()
         for bt in self.BLOCK_TAGS:
             if f'<{bt}>' in tag_lower or f'<{bt} ' in tag_lower:
                 return True
@@ -126,4 +130,4 @@ def is_block_boundary_markup(markup: str) -> bool:
     ``chunk_fallback``). Namespace prefixes (``<html:p>``) are ignored.
     """
     return any(name.lower() in BLOCK_BOUNDARY_TAGS
-               for name in _TAG_NAME_RE.findall(markup))
+               for name in _TAG_NAME_RE.findall(_COMMENT_RE.sub('', markup)))

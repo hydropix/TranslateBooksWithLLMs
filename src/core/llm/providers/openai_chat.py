@@ -29,6 +29,10 @@ from ..exceptions import ProviderError, ReasoningEffortRejectedError
 from ..policy import RetryPolicy, strict_reasoning_effort
 
 
+#: Starts the message of an error found in an HTTP 200 answer.
+OK_ANSWER_ERROR = "provider error in an HTTP 200 answer"
+
+
 def _error_in_ok_answer(body_error: Dict[str, Any]) -> ProviderError:
     """Classify an ``error`` object found in an HTTP 200 answer.
 
@@ -53,11 +57,11 @@ def _error_in_ok_answer(body_error: Dict[str, Any]) -> ProviderError:
     error_code = error_type or (None if status is not None or code is None else str(code))
     message = body_error.get("message") or str(body_error)[:300]
     return ProviderError(
-        f"provider error in an HTTP 200 answer: {message}",
+        f"{OK_ANSWER_ERROR}: {message}",
         status_code=status,
         error_code=str(error_code) if error_code is not None else None,
         retryable=True if status is None else None,
-        safe_message="provider error in an HTTP 200 answer",
+        safe_message=OK_ANSWER_ERROR,
     )
 
 
@@ -114,6 +118,11 @@ class OpenAIChatProvider(LLMProvider):
         self._reasoning_off_step: Dict[str, int] = {}
 
     # ------------------------------------------------------------ config
+    def _get_fallback_models(self) -> List[Dict[str, Any]]:
+        """The provider's built-in list, for when its catalog cannot be fetched."""
+        return [{"id": m, "name": m, "context_length": self._context_limit_for(m)}
+                for m in self.FALLBACK_MODELS]
+
     def _context_limit_for(self, model_name: str) -> int:
         """Context window for ``model_name`` from ``MODEL_CONTEXT_SIZES``."""
         model_lower = (model_name or "").lower()

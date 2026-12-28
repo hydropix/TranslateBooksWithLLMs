@@ -40,6 +40,9 @@ class FormatAdapter(ABC):
         self.output_file_path = Path(output_file_path)
         self.config = config
         self.work_dir: Optional[Path] = None
+        # Parts of the input prepare_for_translation() could not read; logged
+        # before the translation starts.
+        self.warnings: List[str] = []
 
     @abstractmethod
     async def prepare_for_translation(self) -> bool:

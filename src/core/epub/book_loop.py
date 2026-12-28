@@ -139,8 +139,7 @@ def _precount_chunks_plain_text(doc_root, max_tokens_per_chunk: int,
         if not paragraphs:
             return 0
 
-        return len(build_plain_segments(paragraphs, max_tokens_per_chunk,
-                                        keep_emphasis=keep_emphasis))
+        return len(build_plain_segments(paragraphs, max_tokens_per_chunk))
     except Exception:
         return 0
 

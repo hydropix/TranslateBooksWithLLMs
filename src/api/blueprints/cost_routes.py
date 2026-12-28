@@ -20,6 +20,7 @@ from src.core.pricing import (
     CostEstimator,
 )
 from src.config import MAX_TOKENS_PER_CHUNK
+from src.utils.text_decoding import read_text_file
 
 
 logger = logging.getLogger('cost_routes')
@@ -191,7 +192,7 @@ def _extract_text_for_estimation(file_path: Path) -> str:
 
     if suffix in ('.txt', '.srt'):
         try:
-            return file_path.read_text(encoding='utf-8', errors='replace')
+            return read_text_file(file_path, errors='replace')
         except OSError as e:
             logger.warning("Failed to read %s: %s", file_path, e)
             return ''
@@ -206,7 +207,7 @@ def _extract_text_for_estimation(file_path: Path) -> str:
         return _extract_pdf_text(file_path)
 
     try:
-        return file_path.read_text(encoding='utf-8', errors='replace')
+        return read_text_file(file_path, errors='replace')
     except OSError:
         return ''
 

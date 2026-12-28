@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.core.chunking.reassembly import join_translated_chunks
-from src.core.llm.exceptions import ModelRejectedError, RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, ProviderAccessError, RateLimitError
 from src.core.text_processor import split_text_into_chunks
 from tests.job_helpers import make_ctx, make_job
 
@@ -232,13 +232,14 @@ class TestRefineTxtFilePartialSave:
         assert any(event == "refine_partial_saved" for event, _ in log_events)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("error", [ModelRejectedError, ProviderAccessError, RateLimitError])
     @pytest.mark.parametrize("refined_chunks", [0, 1])
-    async def test_rejected_model_writes_only_refined_work(
-        self, tmp_path, monkeypatch, refined_chunks
+    async def test_stopped_pass_writes_only_refined_work(
+        self, tmp_path, monkeypatch, refined_chunks, error
     ):
-        _install_fakes(monkeypatch, fail_at_index=refined_chunks, error=ModelRejectedError)
+        _install_fakes(monkeypatch, fail_at_index=refined_chunks, error=error)
 
-        with pytest.raises(ModelRejectedError):
+        with pytest.raises(error):
             await _run_refine_txt_file(tmp_path)
 
         assert (tmp_path / "output.txt").exists() is bool(refined_chunks)

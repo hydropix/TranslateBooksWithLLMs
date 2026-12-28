@@ -13,7 +13,7 @@ import re
 import pytest
 
 from src.config import INPUT_TAG_IN, INPUT_TAG_OUT, TRANSLATE_TAG_IN, TRANSLATE_TAG_OUT
-from src.core.llm.exceptions import ModelRejectedError, RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, ProviderAccessError, RateLimitError
 from src.core.srt_processor import SRTProcessor
 from tests.job_helpers import make_ctx, make_job
 
@@ -166,7 +166,7 @@ async def test_rate_limit_checkpoint_never_touches_translation_chunks(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_on_first_block_saves_drafts_without_checkpoint(
+async def test_rate_limit_on_first_block_writes_nothing(
     tmp_path, monkeypatch
 ):
     checkpoint = FakeCheckpointManager()
@@ -175,15 +175,16 @@ async def test_rate_limit_on_first_block_saves_drafts_without_checkpoint(
         await _refine(tmp_path, monkeypatch, FakeLLMClient(fail_at_call=0),
                       checkpoint_manager=checkpoint, translation_id="job-1")
 
-    assert _parse(tmp_path / "output.srt") == CUES
+    assert not (tmp_path / "output.srt").exists()
     assert checkpoint.saved == []
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ModelRejectedError, ProviderAccessError, RateLimitError])
 @pytest.mark.parametrize("refined_blocks", [0, 1])
-async def test_rejected_model_writes_only_refined_cues(tmp_path, monkeypatch, refined_blocks):
-    client = FakeLLMClient(fail_at_call=refined_blocks, error=ModelRejectedError)
-    with pytest.raises(ModelRejectedError):
+async def test_stopped_pass_writes_only_refined_cues(tmp_path, monkeypatch, refined_blocks, error):
+    client = FakeLLMClient(fail_at_call=refined_blocks, error=error)
+    with pytest.raises(error):
         await _refine(tmp_path, monkeypatch, client)
     assert (tmp_path / "output.srt").exists() is bool(refined_blocks)
 

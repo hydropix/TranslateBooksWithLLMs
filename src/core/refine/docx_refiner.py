@@ -17,7 +17,7 @@ from src.core.epub.container import TranslationContainer
 from src.core.epub.html_chunker import HtmlChunker
 from src.core.docx.converter import DocxHtmlConverter
 from src.core.job import JobConfig, JobContext
-from src.core.llm.exceptions import LLMClientConfigError, ModelRejectedError, RateLimitError
+from src.core.llm.exceptions import LLMClientConfigError, RateLimitError
 from src.core.progress import Phase, ProgressReporter
 from .client_setup import build_refine_client
 
@@ -133,7 +133,7 @@ async def refine_docx_file(job: JobConfig, ctx: JobContext) -> bool:
             # then let the error propagate: the job runner drives the pause.
             # Same contract as the TXT and SRT refiners.
             parts = e.partial_result
-            if isinstance(e, ModelRejectedError) and parts == draft_globalized:
+            if parts == draft_globalized:
                 raise  # nothing refined: do not pass the input off as the result
             if parts is not None and len(parts) == len(chunks):
                 _write_docx(converter, tag_preserver, parts, tag_map, metadata, output_filepath,

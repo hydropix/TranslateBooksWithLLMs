@@ -67,6 +67,7 @@ export function renderTranslationTitle(file) {
     iconContainer.style.display = 'inline-flex';
     iconContainer.style.alignItems = 'center';
     iconContainer.style.fontSize = '24px';
+    iconContainer.style.flexShrink = '0';
 
     if (file.fileType === 'epub' && file.thumbnail) {
         // Show thumbnail
@@ -121,6 +122,8 @@ export function renderTranslationTitle(file) {
         const extSpan = document.createElement('span');
         extSpan.textContent = fileExt;
         extSpan.style.fontSize = '14px';
+        // Only the name wraps on a narrow screen.
+        extSpan.style.flexShrink = '0';
         extSpan.style.color = 'var(--text-muted-light)';
         nameRow.appendChild(extSpan);
     }

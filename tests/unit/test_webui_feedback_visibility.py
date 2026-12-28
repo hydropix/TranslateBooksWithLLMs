@@ -54,5 +54,17 @@ def test_batch_end_does_not_hide_start_errors():
     assert match, "batch_completed banner not found"
     assert "if (" in match.group(1), (
         "the success banner is shown unconditionally and replaces the error "
-        "of a file that failed to start"
+        "of a file that failed"
     )
+
+
+def test_a_long_file_name_cannot_widen_the_page():
+    """Without a space to break at, it pushed a 390 px page to 496 px."""
+    css = (JS.parent / "style.css").read_text(encoding="utf-8")
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    for selector in ("#currentFileProgressTitle", ".message"):
+        assert any(
+            selector in [part.strip() for part in selectors.split(",")]
+            and "overflow-wrap: anywhere" in body
+            for selectors, body in rules
+        ), f"{selector} does not break a long word"

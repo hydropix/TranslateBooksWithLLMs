@@ -1173,6 +1173,18 @@ select.form-control {
     gap: 0.75rem;
 }
 
+/* A file name without spaces would otherwise widen the whole page on a phone,
+   and push the dialogs centred on it off the screen. */
+#currentFileProgressTitle,
+.message {
+    overflow-wrap: anywhere;
+}
+
+/* One line per file at the end of a batch with failures. */
+.message-text {
+    white-space: pre-line;
+}
+
 .progress-section h3 .material-symbols-outlined {
     color: var(--text-muted-light);
     font-size: 1.1rem;

@@ -100,12 +100,12 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
 
     return `
         <div class="resumable-job-card" style="border: 1px solid var(--border-light); padding: 20px; margin-bottom: 15px; border-radius: 8px; background: var(--background-inset);">
-            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 15px; gap: 15px;">
-                <div style="flex: 1; min-width: 0;">
-                    <div style="font-size: 18px; font-weight: 600; color: var(--text-dark); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${DomHelpers.escapeHtml(displayNameFormatted)}">
+            <div class="resumable-job-head" style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 15px; gap: 15px;">
+                <div class="resumable-job-info" style="flex: 1; min-width: 0;">
+                    <div class="resumable-job-name" style="font-size: 18px; font-weight: 600; color: var(--text-dark); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${DomHelpers.escapeHtml(displayNameFormatted)}">
                         ${DomHelpers.escapeHtml(displayNameFormatted)}
                     </div>
-                    <div style="font-size: 14px; color: var(--text-muted-light); margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="→ ${DomHelpers.escapeHtml(outputFilename)}">
+                    <div class="resumable-job-name" style="font-size: 14px; color: var(--text-muted-light); margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="→ ${DomHelpers.escapeHtml(outputFilename)}">
                         → ${DomHelpers.escapeHtml(outputFilename)}
                     </div>
                     <div style="font-size: 12px; color: var(--text-faint); margin-top: 8px;">
@@ -113,7 +113,7 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
                     </div>
                 </div>
 
-                <div style="display: flex; gap: 10px; flex-shrink: 0;">
+                <div class="resumable-job-actions" style="display: flex; gap: 10px; flex-shrink: 0;">
                     <button class="btn btn-primary btn-launch" onclick="resumeJob(${jsTid})"
                             title="${resumeTitle}"
                             ${hasActiveTranslation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : ''}>
@@ -134,8 +134,8 @@ function formatJobCard(job, hasActiveTranslation, activeNames) {
                 </div>
             </div>
 
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 12px; color: var(--text-faint);">
-                <div style="display: flex; gap: 20px;">
+            <div class="resumable-job-foot" style="display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 12px; color: var(--text-faint);">
+                <div class="resumable-job-dates" style="display: flex; gap: 20px;">
                     <span>${t('translation:job_card_created', { date: createdDate })}</span>
                     <span>${t('translation:job_card_paused', { date: pausedDate })}</span>
                 </div>

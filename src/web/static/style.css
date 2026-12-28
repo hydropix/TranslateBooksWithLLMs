@@ -5317,6 +5317,38 @@ html.dark .sample-badge-fallback {
         min-width: 0;
     }
 
+    /* Paused translation cards: the file name takes the full width and wraps,
+       the buttons and dates go below. !important beats the inline styles. */
+    .resumable-job-head,
+    .resumable-job-actions,
+    .resumable-job-foot,
+    .resumable-job-dates {
+        flex-wrap: wrap;
+    }
+
+    .resumable-job-info,
+    .resumable-job-actions {
+        flex: 1 0 100% !important;
+    }
+
+    .resumable-job-name {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+
+    .resumable-job-actions .btn {
+        flex: 1 1 auto;
+    }
+
+    .resumable-job-foot,
+    .resumable-job-dates {
+        gap: 4px 20px !important;
+    }
+
+    .resumable-job-foot .resume-change-model {
+        min-height: 40px;
+    }
+
     body {
         padding-left: 0.75rem;
         padding-right: 0.75rem;

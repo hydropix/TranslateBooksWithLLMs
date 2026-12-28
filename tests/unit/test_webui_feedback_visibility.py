@@ -68,3 +68,24 @@ def test_a_long_file_name_cannot_widen_the_page():
             and "overflow-wrap: anywhere" in body
             for selectors, body in rules
         ), f"{selector} does not break a long word"
+
+
+def test_paused_card_shows_the_file_name_on_a_phone():
+    """The buttons shared its row and left the name one letter wide at 390 px."""
+    css = re.sub(r"/\*.*?\*/", "", (JS.parent / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    phone = css.split("@media (max-width: 768px) {", 1)[1].split("\n}", 1)[0]
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", phone)
+    card = (JS / "translation" / "resume-manager.js").read_text(encoding="utf-8")
+    for name, declaration in (
+        ("resumable-job-head", "flex-wrap: wrap"),
+        ("resumable-job-info", "flex: 1 0 100% !important"),
+        ("resumable-job-actions", "flex: 1 0 100% !important"),
+        ("resumable-job-name", "white-space: normal !important"),
+        ("resumable-job-name", "overflow-wrap: anywhere"),
+    ):
+        assert f'class="{name}"' in card, f"{name} is not on the card"
+        assert any(
+            f".{name}" in [part.strip() for part in selectors.split(",")]
+            and declaration in body
+            for selectors, body in rules
+        ), f".{name} misses '{declaration}' on a narrow screen"

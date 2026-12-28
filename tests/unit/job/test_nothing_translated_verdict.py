@@ -18,7 +18,7 @@ from src.core.job import JobConfig, JobStatus
 from src.core.job.result import JobResult
 from src.core.job.runner import JobRunner, JobSinks
 from src.core.job.verdict import classify_completion
-from src.core.llm.exceptions import ProviderError
+from src.core.llm.exceptions import ModelRejectedError, ProviderError, RateLimitError
 from src.core.llm.policy import RetryPolicy
 from src.core.llm.provider_config import ProviderConfig
 from src.core.llm.providers.openrouter import OpenRouterProvider
@@ -211,7 +211,10 @@ async def test_openrouter_rejected_model_stops_before_writing_epub(
     (404, "No endpoints found matching your data policy.", 1),
     (404, "No endpoints found for vendor/model that support tool use.", 1),
     (404, "Not found", 1),
+    (404, "No endpoints found for vendor/other", 1),
+    (404, "This model is temporarily unavailable", 1),
     (503, "Model not found", 2),
+    (503, "This model is unavailable for free", 2),
 ])
 async def test_openrouter_other_errors_keep_their_retry_policy(monkeypatch, status, message, attempts):
     monkeypatch.setattr(config, "REASONING_EFFORT", None)
@@ -229,3 +232,65 @@ async def test_openrouter_other_errors_keep_their_retry_policy(monkeypatch, stat
         provider._client = client
         assert await provider.generate("Translate this.") is None
     assert len(calls) == attempts
+
+
+async def _ask_openrouter(monkeypatch, model, status, body, attempts=2):
+    """One request to a fake OpenRouter: (response, number of HTTP calls)."""
+    monkeypatch.setattr(config, "REASONING_EFFORT", None)
+    provider = OpenRouterProvider(
+        api_key=[], model=model, disable_thinking=False,
+        retry_policy=RetryPolicy(max_attempts=attempts, base_delay=0),
+    )
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(status, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        provider._client = client
+        try:
+            return await provider.generate("Translate this."), len(calls)
+        except ModelRejectedError as error:
+            return error, len(calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,error", [
+    (404, {"message": "This model is unavailable for free. The paid version is available."}),
+    (404, {"message": "No endpoints found for vendor/gone."}),
+    (404, {"message": "No endpoints found for vendor/gone:free."}),
+    (200, {"message": "Model not found", "code": 404}),
+    (200, {"message": "Model not found"}),
+    (200, {"message": "Upstream refused", "code": "model_not_found"}),
+])
+async def test_openrouter_refusals_of_the_model_stop_the_job(monkeypatch, status, error):
+    answer, calls = await _ask_openrouter(
+        monkeypatch, "vendor/gone:free", status, {"error": error})
+    assert isinstance(answer, ModelRejectedError)
+    assert "vendor/gone:free" in str(answer)
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error,attempts", [
+    ({"message": "Upstream overloaded"}, 2),
+    ({"message": "Model not found", "code": 503}, 2),
+    ({"message": "No endpoints found matching your data policy", "code": 404}, 1),
+    ({"message": "No endpoints found for vendor/gone that support tool use", "code": 404}, 1),
+])
+async def test_openrouter_other_errors_in_a_200_answer_do_not_reject_the_model(
+        monkeypatch, error, attempts):
+    answer, calls = await _ask_openrouter(
+        monkeypatch, "vendor/gone:free", 200, {"error": error})
+    assert answer is None
+    assert calls == attempts
+
+
+@pytest.mark.asyncio
+async def test_openrouter_rate_limit_is_not_a_model_refusal(monkeypatch):
+    with pytest.raises(RateLimitError) as info:
+        await _ask_openrouter(
+            monkeypatch, "vendor/gone:free", 200,
+            {"error": {"message": "Model not found", "code": 429}}, attempts=1)
+    assert not isinstance(info.value, ModelRejectedError)

@@ -10,7 +10,7 @@ import aiofiles
 from typing import Optional, Callable
 
 from src.core.chunking.reassembly import join_translated_chunks
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 from src.core.text_processor import split_text_into_chunks
 from src.core.job import JobConfig, JobContext
 from src.core.translator import refine_chunks
@@ -139,6 +139,8 @@ async def refine_txt_file(
         parts = e.partial_result
         if parts is None or len(parts) != len(structured_chunks):
             raise
+        if isinstance(e, ModelRejectedError) and parts == draft_chunks:
+            raise  # nothing refined: do not pass the input off as the result
         written = await _write_refined_output(
             parts, structured_chunks, output_filepath, log_callback)
         if written and log_callback:

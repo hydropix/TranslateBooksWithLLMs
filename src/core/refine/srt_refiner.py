@@ -17,7 +17,7 @@ from src.config import (
 # Disable the char cap when grouping: block sizing is purely fixed-count
 # (every block holds exactly SRT_LINES_PER_BLOCK subtitles).
 _NO_CHAR_CAP = 10 ** 12
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 from src.core.job import JobConfig, JobContext
 from src.core.progress import Phase, ProgressReporter
 from src.core.srt_processor import SRTProcessor
@@ -216,6 +216,8 @@ async def refine_srt_file(job: JobConfig, ctx: JobContext) -> bool:
         if len(partial) != len(subtitles):
             raise
         last_done = payload.get('next_index', start_index) - 1
+        if isinstance(e, ModelRejectedError) and last_done < start_index:
+            raise  # nothing refined: do not pass the input off as the result
         # Read before the write below, which applies the refined texts in place.
         original_last = subtitles[last_done]['text'] if last_done >= 0 else ''
         written = await _write_refined_srt(

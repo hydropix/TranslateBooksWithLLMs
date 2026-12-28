@@ -25,7 +25,7 @@ from ..base import LLMRequest, LLMResponse
 from ..catalog import CatalogCache
 from ..exceptions import ModelRejectedError, ProviderError
 from ..policy import RetryPolicy
-from .openai_chat import OpenAIChatProvider
+from .openai_chat import OK_ANSWER_ERROR, OpenAIChatProvider
 
 logger = logging.getLogger("llm.openrouter")
 
@@ -267,16 +267,22 @@ class OpenRouterProvider(OpenAIChatProvider):
 
     @staticmethod
     def _rejects_model(error: ProviderError, model: str) -> bool:
-        if error.status_code not in (400, 404):
+        prefix = f"{OK_ANSWER_ERROR}: "
+        # An error inside an HTTP 200 answer may carry no status of its own.
+        no_status = error.status_code is None and error.message.startswith(prefix)
+        if error.status_code not in (400, 404) and not no_status:
             return False
-        message = error.message.strip().lower().rstrip(".")
+        message = error.message.removeprefix(prefix).strip().lower().rstrip(".")
+        # OpenRouter may name the model without its variant (":free", ":nitro").
+        names = {model.lower(), model.lower().partition(":")[0]}
         return (
             (error.error_code or "").lower() in ("model_not_found", "invalid_model_id")
             or "not a valid model id" in message
             or message in ("model not found", "model does not exist")
-            or message == f"model '{model.lower()}' does not exist"
+            or message in {f"model '{name}' does not exist" for name in names}
+            or message.startswith("this model is unavailable for free")
             # Other 404s name routing constraints, e.g. a data policy.
-            or message == f"no endpoints found for {model.lower()}"
+            or message in {f"no endpoints found for {name}" for name in names}
         )
 
     def _headers(self, request: LLMRequest) -> Dict[str, str]:

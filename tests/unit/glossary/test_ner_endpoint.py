@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 from src.api.blueprints.glossary_routes import create_glossary_blueprint
 from src.core.glossary.store import GlossaryStore
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 
 
 @pytest.fixture
@@ -114,6 +114,24 @@ class TestSuggestTermsRateLimit:
         body = response.get_json()
         assert body["provider"] == "openrouter"
         assert body["retry_after"] is None
+
+
+    def test_rejected_model_returns_400(self, client, store):
+        glossary = self._create_glossary(store)
+
+        class _RejectedModel:
+            async def generate(self, *args, **kwargs):
+                raise ModelRejectedError("model 'gone' is not available", provider="openrouter")
+
+        with patch("src.core.llm.factory.create_llm_provider", return_value=_RejectedModel()):
+            response = client.post(
+                f"/api/glossaries/{glossary.id}/suggest-terms",
+                json={"text": "Some sample source text."},
+            )
+
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "error": "model 'gone' is not available", "provider": "openrouter"}
 
 
 class _CapturingProvider:

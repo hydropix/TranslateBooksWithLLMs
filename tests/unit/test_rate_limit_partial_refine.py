@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.core.chunking.reassembly import join_translated_chunks
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 from src.core.text_processor import split_text_into_chunks
 from tests.job_helpers import make_ctx, make_job
 
@@ -60,7 +60,7 @@ class _FakeResponse:
     context_limit = 4096
 
 
-def _install_fakes(monkeypatch, fail_at_index: int):
+def _install_fakes(monkeypatch, fail_at_index: int, error=RateLimitError):
     """Patch the translator seams so chunk `fail_at_index` hits a 429.
 
     Returns the list of drafts handed to the refinement request, in order.
@@ -74,7 +74,7 @@ def _install_fakes(monkeypatch, fail_at_index: int):
         index = len(seen)
         seen.append(draft)
         if index == fail_at_index:
-            raise RateLimitError("429 Too Many Requests", provider="test")
+            raise error("429 Too Many Requests", provider="test")
         return _refined(draft), _FakeResponse()
 
     monkeypatch.setattr(translator, "_make_refinement_request", fake_request)
@@ -230,6 +230,18 @@ class TestRefineTxtFilePartialSave:
         )
 
         assert any(event == "refine_partial_saved" for event, _ in log_events)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("refined_chunks", [0, 1])
+    async def test_rejected_model_writes_only_refined_work(
+        self, tmp_path, monkeypatch, refined_chunks
+    ):
+        _install_fakes(monkeypatch, fail_at_index=refined_chunks, error=ModelRejectedError)
+
+        with pytest.raises(ModelRejectedError):
+            await _run_refine_txt_file(tmp_path)
+
+        assert (tmp_path / "output.txt").exists() is bool(refined_chunks)
 
     @pytest.mark.asyncio
     async def test_no_partial_result_leaves_no_output(self, tmp_path, monkeypatch):

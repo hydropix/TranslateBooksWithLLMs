@@ -10,7 +10,7 @@ import pytest
 import src.core.epub.chunk_refinement as chunk_refinement
 import src.core.refine.docx_refiner as docx_refiner
 import src.core.refine.epub_refiner as epub_refiner
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 from src.utils.file_utils import get_partial_output_path
 from tests.characterization import fixtures
 from tests.job_helpers import make_ctx, make_job
@@ -71,6 +71,31 @@ async def test_docx_refiner_writes_partial_output_then_reraises(tmp_path, monkey
     written = out.read_text(encoding="utf-8")
     assert "ALPHA paragraph." in written
     assert "Beta paragraph." in written
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refined", [False, True])
+async def test_docx_refiner_rejected_model_writes_only_refined_work(tmp_path, monkeypatch, refined):
+    async def fake_refine(*, translated_chunks, **kwargs):
+        error = ModelRejectedError("no such model", provider="test")
+        error.partial_result = [text.replace("Alpha", "ALPHA") if refined else text
+                                for text in translated_chunks]
+        raise error
+
+    monkeypatch.setattr(docx_refiner, "build_refine_client", lambda *a, **kw: (_Client(), None))
+    monkeypatch.setattr(docx_refiner, "DocxHtmlConverter", _Converter)
+    monkeypatch.setattr(docx_refiner, "refine_chunks", fake_refine)
+    src = tmp_path / "in.docx"
+    src.write_bytes(b"x")
+    out = tmp_path / "out.docx"
+
+    with pytest.raises(ModelRejectedError):
+        await docx_refiner.refine_docx_file(
+            make_job(str(src), str(out), operation="refine", target_language="French"),
+            make_ctx(),
+        )
+
+    assert out.exists() is refined
 
 
 @pytest.mark.asyncio

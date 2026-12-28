@@ -23,7 +23,7 @@ from flask import Flask
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 from src.api.blueprints import custom_instruction_routes as cir
-from src.core.llm.exceptions import RateLimitError
+from src.core.llm.exceptions import ModelRejectedError, RateLimitError
 
 # Long enough that, split across up to 3 files, each excerpt budget still
 # clears the extractor's MIN_SAMPLE_SIZE (1200 chars).
@@ -309,6 +309,21 @@ class TestExtractStyleProviderHandling:
         body = response.get_json()
         assert body["provider"] == "ollama"
         assert body["retry_after"] == 17
+
+    def test_rejected_model_returns_400(self, client):
+        class _RejectedModel:
+            async def generate(self, *args, **kwargs):
+                raise ModelRejectedError("model 'gone' is not available", provider="openrouter")
+
+            async def close(self):
+                pass
+
+        with patch("src.core.llm.factory.create_llm_provider", return_value=_RejectedModel()):
+            response = _post_extract(client, files=[_upload(SAMPLE_TEXT.encode(), "novel.txt")])
+
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "error": "model 'gone' is not available", "provider": "openrouter"}
 
     def test_11_endpoint_override_with_empty_api_key_uses_none(self, client):
         """11. api_endpoint override + empty api_key -> provider gets api_key=None."""

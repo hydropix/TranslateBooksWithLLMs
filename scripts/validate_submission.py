@@ -1,10 +1,13 @@
 """
-Validate one or more benchmark submission JSON files against the schema.
+Validate benchmark data files against their schema.
+
+The folder of a file selects its schema: `translations/`, `judgments/`, or
+`submissions_v1_archive/` for the old layout. Only the format is checked.
 
 Usage:
-    python scripts/validate_submission.py path/to/sub1.json [path/to/sub2.json ...]
+    python scripts/validate_submission.py benchmark/data/translations/<model>.json [...]
 
-Exit code 0 if all submissions are valid, 1 otherwise.
+Exit code 0 if all files are valid, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -17,12 +20,17 @@ from typing import Iterable
 import jsonschema
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_PATH = REPO_ROOT / "benchmark" / "schemas" / "submission.schema.json"
+SCHEMAS_DIR = REPO_ROOT / "benchmark" / "schemas"
+SCHEMA_BY_FOLDER = {
+    "translations": "translations.schema.json",
+    "judgments": "judgments.schema.json",
+    "submissions_v1_archive": "submission.schema.json",
+}
 
 
-def _load_schema() -> dict:
-    with SCHEMA_PATH.open("r", encoding="utf-8") as f:
-        return json.load(f)
+def _load_validator(folder: str) -> jsonschema.Draft202012Validator:
+    with (SCHEMAS_DIR / SCHEMA_BY_FOLDER[folder]).open("r", encoding="utf-8") as f:
+        return jsonschema.Draft202012Validator(json.load(f))
 
 
 def _format_error(err: jsonschema.ValidationError) -> str:
@@ -30,25 +38,27 @@ def _format_error(err: jsonschema.ValidationError) -> str:
     return f"{location}: {err.message}"
 
 
-def validate(path: Path, validator: jsonschema.Draft202012Validator) -> list[str]:
+def validate(path: Path) -> list[str]:
+    folder = path.resolve().parent.name
+    if folder not in SCHEMA_BY_FOLDER or path.suffix != ".json":
+        return [f"Expected a .json file directly in one of: {', '.join(SCHEMA_BY_FOLDER)}"]
+
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         return [f"Failed to read JSON: {exc}"]
 
-    errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
+    # Compared as text: a path can mix list indexes and property names.
+    errors = sorted(_load_validator(folder).iter_errors(data), key=lambda e: [str(p) for p in e.absolute_path])
     return [_format_error(e) for e in errors]
 
 
 def run(paths: Iterable[Path]) -> int:
-    schema = _load_schema()
-    validator = jsonschema.Draft202012Validator(schema)
-
     failed = 0
     paths = list(paths)
     if not paths:
-        print("No submission files provided.")
+        print("No files provided.")
         return 0
 
     for path in paths:
@@ -57,7 +67,7 @@ def run(paths: Iterable[Path]) -> int:
             failed += 1
             continue
 
-        errors = validate(path, validator)
+        errors = validate(path)
         if errors:
             print(f"[FAIL] {path} ({len(errors)} error(s)):")
             for err in errors[:25]:
@@ -69,9 +79,9 @@ def run(paths: Iterable[Path]) -> int:
             print(f"[OK]   {path}")
 
     if failed:
-        print(f"\n{failed} of {len(paths)} submission(s) failed validation.")
+        print(f"\n{failed} of {len(paths)} file(s) failed validation.")
         return 1
-    print(f"\nAll {len(paths)} submission(s) are valid.")
+    print(f"\nAll {len(paths)} file(s) are valid.")
     return 0
 
 

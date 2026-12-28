@@ -24,7 +24,7 @@ from typing import Any, Callable
 from src.core.glossary.models import normalize_gender
 from src.core.glossary.name_scan import take_glossary_samples
 from src.core.glossary.ner import suggest_terms
-from src.core.llm.exceptions import ReasoningEffortRejectedError
+from src.core.llm.exceptions import ModelRejectedError
 from src.core.style.assembler import assemble_instructions
 from src.core.style.extractor import extract_style
 from src.utils import document_sampler
@@ -210,7 +210,7 @@ async def auto_glossary(
 
     Returns (terms, metadata, effective_excerpt_count, warnings). On an empty
     document, an LLM error, or zero usable candidates: ({}, {}, n, warnings).
-    Never raises (except ReasoningEffortRejectedError, CLI --strict): any other exception from the provider is caught and appended to
+    Never raises except for ModelRejectedError. Any other provider error is appended to
     `warnings` as f"auto glossary failed: {exc}".
     """
     warnings: list[str] = []
@@ -241,7 +241,7 @@ async def auto_glossary(
         warnings.extend(ner_warnings or [])
         terms, metadata = candidates_to_glossary(candidates)
         return terms, metadata, excerpt_count, warnings
-    except ReasoningEffortRejectedError:
+    except ModelRejectedError:
         raise
     except Exception as exc:
         logger.debug("auto glossary failed", exc_info=True)
@@ -264,7 +264,7 @@ async def auto_style(
     Returns (translation_block, refinement_block, kept_rule_count, warnings);
     the blocks are None when nothing was assembled. `mode` is always "source":
     "model" means "imitate a different reference work", which auto mode has no
-    way to choose. Never raises (same catch-and-warn contract as auto_glossary).
+    way to choose. As with auto_glossary, only ModelRejectedError propagates.
     """
     translation, refinement, kept, _excerpts, warnings = await _auto_style_pass(
         text, source_language, target_language, llm_client
@@ -317,7 +317,7 @@ async def _auto_style_pass(
             excerpt_count,
             warnings,
         )
-    except ReasoningEffortRejectedError:
+    except ModelRejectedError:
         raise
     except Exception as exc:
         logger.debug("auto style failed", exc_info=True)
@@ -355,8 +355,7 @@ async def build_auto_prompt_options(
         a raising `log` is swallowed. Warnings from the underlying parsers are
         NOT surfaced to `log` (they are review-oriented) but ARE logged at DEBUG
         level via the module logger.
-      - Never raises, for any input, except ReasoningEffortRejectedError
-        (CLI --strict), which must stop the job.
+      - A rejected model or required setting must stop the whole job.
     """
     try:
         if not want_glossary and not want_style:
@@ -408,7 +407,7 @@ async def build_auto_prompt_options(
             return {}
 
         for result in results:
-            if isinstance(result, ReasoningEffortRejectedError):
+            if isinstance(result, ModelRejectedError):
                 raise result
 
         fragment: dict[str, Any] = {}
@@ -418,7 +417,7 @@ async def build_auto_prompt_options(
             else:
                 _merge_style_result(fragment, result, log)
         return fragment
-    except ReasoningEffortRejectedError:
+    except ModelRejectedError:
         raise
     except Exception as exc:  # pragma: no cover - defensive: never raise
         logger.warning("auto prep failed unexpectedly: %s", exc, exc_info=True)

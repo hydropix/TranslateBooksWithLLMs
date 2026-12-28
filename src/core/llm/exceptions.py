@@ -55,15 +55,20 @@ class RateLimitError(Exception):
         self.partial_result = partial_result
 
 
-class ReasoningEffortRejectedError(RateLimitError):
+class ModelRejectedError(RateLimitError):
+    """The provider rejected the model or a required model setting.
+
+    Reuse the engines' rate-limit path to checkpoint finished work and stop
+    scheduling chunks. The runner must not wait or auto-resume this error.
+    """
+
+
+class ReasoningEffortRejectedError(ModelRejectedError):
     """
     Raised, only when the job asked for it (CLI ``--strict``), when the
     reasoning effort chosen by the user cannot be applied to the model.
 
-    Subclasses RateLimitError because it must stop a job the same way: every
-    engine already lets that error through, saves the finished work and leaves
-    the unit in flight to a resume. The job runner tells the two apart; this
-    one is never waited out.
+    The runner reports this as a rejected CLI option rather than a failure.
     """
     pass
 

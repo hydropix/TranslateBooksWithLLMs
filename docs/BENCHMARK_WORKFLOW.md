@@ -210,8 +210,7 @@ After v2 migration:
 - Scores live in `judgments/claude-opus-4-7-rubric-v2-poe.json`
 - v1 scripts (`dump_for_rerank.py`, `apply_rerank.py`,
   `submission_to_run.py`, `apply_evaluations.py`,
-  `dump_for_evaluation.py`, `validate_submission.py`) are obsolete and
-  archived
+  `dump_for_evaluation.py`) are obsolete and archived
 
 ---
 

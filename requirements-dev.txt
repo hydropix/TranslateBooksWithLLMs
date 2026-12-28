@@ -4,7 +4,7 @@
 -r requirements.txt
 
 pytest>=7.0
-pytest-asyncio>=0.21
+pytest-asyncio>=0.24
 
 # Lint (configured in pyproject.toml). Pinned so CI and pre-commit agree.
 ruff==0.8.6

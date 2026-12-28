@@ -6,10 +6,15 @@ on:
     paths:
       - 'benchmark/data/**'
       - 'benchmark/wiki/templates/**'
+  # Pull requests build the pages and rehearse the push, without publishing.
+  pull_request:
+    paths:
+      - 'benchmark/**'
+      - '.github/workflows/publish-wiki.yml'
   workflow_dispatch:
 
 concurrency:
-  group: publish-wiki
+  group: publish-wiki-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -20,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -32,23 +37,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Aggregate all submissions
+      - name: Aggregate translations and judgments
         run: |
-          python -m benchmark.cli aggregate-submissions \
+          python -m benchmark.cli aggregate \
             --run-id aggregated \
-            --output benchmark_results/aggregated.json \
-            --allow-empty
+            --output benchmark_results/aggregated.json
 
       - name: Generate wiki pages
-        if: hashFiles('benchmark_results/aggregated.json') != ''
         run: |
           python -m benchmark.cli wiki aggregated
 
       - name: Push to wiki repo
-        if: hashFiles('wiki/Home.md') != ''
+        # The token of a pull request from a fork is read-only.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
-          GH_TOKEN: ${{ secrets.WIKI_PUSH_TOKEN }}
-          WIKI_REPO_URL: https://x-access-token:${{ secrets.WIKI_PUSH_TOKEN }}@github.com/${{ github.repository }}.wiki.git
+          # The job token can write to the wiki through `contents: write`.
+          WIKI_REPO_URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.wiki.git
+          # Only main publishes; any other ref stops at a dry run.
+          PUSH_OPTIONS: ${{ github.ref != 'refs/heads/main' && '--dry-run' || '' }}
         run: |
           set -e
           git config --global user.name "github-actions[bot]"
@@ -72,4 +78,4 @@ jobs:
             exit 0
           fi
           git commit -m "Update benchmark wiki (aggregated)"
-          git push
+          git push $PUSH_OPTIONS

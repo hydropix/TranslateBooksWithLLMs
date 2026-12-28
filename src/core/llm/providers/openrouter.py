@@ -21,9 +21,9 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from src.config import OPENROUTER_DISABLE_THINKING
 
-from ..base import LLMRequest, LLMResponse
+from ..base import LLMRequest
 from ..catalog import CatalogCache
-from ..exceptions import ModelRejectedError, ProviderError
+from ..exceptions import ProviderError
 from ..policy import RetryPolicy
 from .openai_chat import OK_ANSWER_ERROR, OpenAIChatProvider
 
@@ -54,6 +54,7 @@ class OpenRouterProvider(OpenAIChatProvider):
     PRESETS_URL = "https://openrouter.ai/api/v1/presets"
 
     DISPLAY_NAME = "OpenRouter"
+    MODEL_REJECTED_ADVICE = "Select another model or check DEFAULT_MODEL / OPENROUTER_MODEL."
     STATUS_HINTS = {
         404: "model not found, check https://openrouter.ai/models",
         402: "insufficient OpenRouter credits",
@@ -251,22 +252,9 @@ class OpenRouterProvider(OpenAIChatProvider):
         return dict(override)
 
     # ------------------------------------------------- chat-completions hooks
-    async def _send(self, request: LLMRequest) -> LLMResponse:
-        try:
-            return await super()._send(request)
-        except ProviderError as error:
-            # A missing catalog entry is inconclusive (presets, stale cache).
-            # Only the completion endpoint can rule out the model for the job.
-            if not self._rejects_model(error, request.model):
-                raise
-            raise ModelRejectedError(
-                f"Model '{request.model}' is not available on OpenRouter. "
-                "Select another model or check DEFAULT_MODEL / OPENROUTER_MODEL.",
-                provider=self.provider_name,
-            ) from None
-
-    @staticmethod
-    def _rejects_model(error: ProviderError, model: str) -> bool:
+    def _rejects_model(self, error: ProviderError, model: str) -> bool:
+        # Own wording rules: a missing catalog entry is inconclusive (presets,
+        # stale cache), only the completion endpoint can rule out the model.
         prefix = f"{OK_ANSWER_ERROR}: "
         # An error inside an HTTP 200 answer may carry no status of its own.
         no_status = error.status_code is None and error.message.startswith(prefix)

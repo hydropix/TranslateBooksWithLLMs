@@ -5349,6 +5349,16 @@ html.dark .sample-badge-fallback {
         min-height: 40px;
     }
 
+    /* "Change model" panel: provider above model, in a column allowed to be
+       narrower than the model name (a plain 1fr is not). */
+    .model-override-panel .provider-model-picker {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .model-override-panel__original {
+        overflow-wrap: anywhere;
+    }
+
     body {
         padding-left: 0.75rem;
         padding-right: 0.75rem;

@@ -89,3 +89,22 @@ def test_paused_card_shows_the_file_name_on_a_phone():
             and declaration in body
             for selectors, body in rules
         ), f".{name} misses '{declaration}' on a narrow screen"
+
+
+def test_change_model_panel_fits_a_phone():
+    """Its two columns grew with the model name and left the card at 390 px."""
+    css = re.sub(r"/\*.*?\*/", "", (JS.parent / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    phone = css.split("@media (max-width: 768px) {", 1)[1].split("\n}", 1)[0]
+    rules = {
+        selectors.strip(): body
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", phone)
+    }
+    picker = (JS / "providers" / "provider-model-picker.js").read_text(encoding="utf-8")
+    panel = (JS / "translation" / "model-override-panel.js").read_text(encoding="utf-8")
+    assert 'class="provider-model-picker"' in picker
+    assert 'class="model-override-panel__original"' in panel
+    assert (
+        "grid-template-columns: minmax(0, 1fr) !important"
+        in rules[".model-override-panel .provider-model-picker"]
+    )
+    assert "overflow-wrap: anywhere" in rules[".model-override-panel__original"]

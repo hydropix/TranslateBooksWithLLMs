@@ -62,7 +62,7 @@ def test_a_long_file_name_cannot_widen_the_page():
     """Without a space to break at, it pushed a 390 px page to 496 px."""
     css = (JS.parent / "style.css").read_text(encoding="utf-8")
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
-    for selector in ("#currentFileProgressTitle", ".message"):
+    for selector in ("#currentFileProgressTitle", ".active-translation-warning", ".message"):
         assert any(
             selector in [part.strip() for part in selectors.split(",")]
             and "overflow-wrap: anywhere" in body

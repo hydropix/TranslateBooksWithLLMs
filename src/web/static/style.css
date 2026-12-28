@@ -1176,6 +1176,7 @@ select.form-control {
 /* A file name without spaces would otherwise widen the whole page on a phone,
    and push the dialogs centred on it off the screen. */
 #currentFileProgressTitle,
+.active-translation-warning,
 .message {
     overflow-wrap: anywhere;
 }

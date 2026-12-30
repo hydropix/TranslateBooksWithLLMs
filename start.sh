@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ============================================
 # TranslateBookWithLLM - Smart Launcher
 # Installation + Update + Launch All-in-One

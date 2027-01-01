@@ -20,7 +20,8 @@ from src.config import NAMESPACES
 def update_ncx_toc_labels_from_translated_docs(
     opf_dir: str,
     parsed_xhtml_docs: Dict[str, etree._Element],
-    log_callback: Optional[Callable] = None
+    log_callback: Optional[Callable] = None,
+    labels: Optional[Dict[str, Optional[str]]] = None
 ) -> Dict[str, int]:
     """
     Update EPUB2 NCX TOC labels using translated XHTML headings.
@@ -30,7 +31,8 @@ def update_ncx_toc_labels_from_translated_docs(
     so this helper maps each NCX ``content src`` target back to the already
     translated XHTML document and copies the translated heading text into the
     NCX label. The ``content src`` attribute is never modified, preserving
-    reader navigation.
+    reader navigation. An entry of ``labels`` (see
+    ``head_titles.translate_toc_labels``) is used instead of the heading.
     """
     stats = {"updated": 0, "unchanged": 0, "errors": 0}
     opf_dir_path = Path(opf_dir)
@@ -62,11 +64,13 @@ def update_ncx_toc_labels_from_translated_docs(
                     stats["unchanged"] += 1
                     continue
 
-                translated_title = _get_translated_title_for_src(
-                    src=src,
-                    base_dir=opf_dir,
-                    docs_by_path=docs_by_path
-                )
+                label_key = _toc_label_key(ncx_path, text_el)
+                translated_title = labels[label_key] if labels and label_key in labels \
+                    else _get_translated_title_for_src(
+                        src=src,
+                        base_dir=opf_dir,
+                        docs_by_path=docs_by_path
+                    )
                 if not translated_title:
                     stats["unchanged"] += 1
                     continue
@@ -98,6 +102,11 @@ def update_ncx_toc_labels_from_translated_docs(
         )
 
     return stats
+
+
+def _toc_label_key(toc_path, element: etree._Element) -> str:
+    """Name of one label, the same in the source and in the translated TOC file."""
+    return f"{toc_path}:{element.getroottree().getpath(element)}"
 
 
 def _get_translated_title_for_src(
@@ -163,7 +172,8 @@ def update_nav_toc_labels_from_translated_docs(
     opf_dir: str,
     opf_tree: etree._ElementTree,
     parsed_xhtml_docs: Dict[str, etree._Element],
-    log_callback: Optional[Callable] = None
+    log_callback: Optional[Callable] = None,
+    labels: Optional[Dict[str, Optional[str]]] = None
 ) -> Dict[str, int]:
     """
     Update EPUB3 nav document TOC links using translated XHTML headings.
@@ -175,6 +185,7 @@ def update_nav_toc_labels_from_translated_docs(
     target back to the already translated XHTML heading and copies the
     translated text into the link, leaving ``href`` untouched so navigation
     keeps working. Non-TOC navs (``landmarks``, ``page-list``) are skipped.
+    ``labels`` is used as for the NCX.
     """
     stats = {"updated": 0, "unchanged": 0, "errors": 0}
 
@@ -206,18 +217,22 @@ def update_nav_toc_labels_from_translated_docs(
             if (nav_el.get(epub_type_attr) or "").strip() in skip_types:
                 continue
 
-            for anchor in nav_el.iter():
+            # Listed first: _set_anchor_text removes the children of a link,
+            # which would end a running iteration at the first link with markup.
+            for anchor in list(nav_el.iter()):
                 if _local_name(anchor) != "a":
                     continue
                 src = anchor.get("href")
                 if not src:
                     continue
 
-                translated_title = _get_translated_title_for_src(
-                    src=src,
-                    base_dir=nav_dir,
-                    docs_by_path=docs_by_path
-                )
+                label_key = _toc_label_key(nav_path, anchor)
+                translated_title = labels[label_key] if labels and label_key in labels \
+                    else _get_translated_title_for_src(
+                        src=src,
+                        base_dir=nav_dir,
+                        docs_by_path=docs_by_path
+                    )
                 if not translated_title:
                     stats["unchanged"] += 1
                     continue
@@ -333,7 +348,9 @@ def _extract_first_heading_text(doc_root: etree._Element) -> Optional[str]:
 
 
 def _normalized_element_text(element: etree._Element) -> Optional[str]:
-    text = " ".join("".join(element.itertext()).split())
+    # A line break separates words: "Chapter 1<br/>The Title".
+    nodes = element.xpath('.//text() | .//*[local-name() = "br"]')
+    text = " ".join("".join(n if isinstance(n, str) else " " for n in nodes).split())
     return text or None
 
 

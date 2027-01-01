@@ -21,9 +21,14 @@ files: a resumed job restores its finished documents from the checkpoint over
 the extracted ones, so :func:`capture_source_titles` runs right after the
 manifest is parsed, and :func:`localize_head_titles` runs on the translated
 trees just before they are written back.
+
+The same source data tells which TOC labels are more than one heading
+("Chapter 1: What Is an Index?" for two headings in a row):
+:func:`translate_toc_labels` rebuilds them for the TOC label passes.
 """
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -34,6 +39,7 @@ from lxml import etree
 from src.config import NAMESPACES
 from src.utils.security import is_within_directory
 
+from ..post_processor import clean_residual_tag_placeholders
 from .toc_labels import (
     _extract_first_heading_text,
     _find_nav_doc_href,
@@ -41,18 +47,27 @@ from .toc_labels import (
     _local_name,
     _normalized_element_text,
     _split_ncx_src,
+    _toc_label_key,
 )
 
 _NCX_NS = {"ncx": "http://www.daisy.org/z3986/2005/ncx/"}
 _SKIPPED_NAV_TYPES = frozenset({"landmarks", "page-list"})
 
+_LINE_TAGS = tuple(f"{{*}}{tag}" for tag in "h1 h2 h3 h4 h5 h6 p div".split())
+# A label spells at most this many lines: a part, a number and a title.
+_MAX_LABEL_LINES = 3
+# Soft hyphen, zero width space, word joiner, BOM: in the text, rarely in the label.
+_INVISIBLE_RE = re.compile("[\u00ad\u200b\u2060\ufeff]")
+
 
 @dataclass(frozen=True)
 class TocEntry:
-    """One TOC link: its target, the directory it is relative to, its label."""
+    """One TOC link: its target, the directory it is relative to, its label
+    and the key of that label (see ``toc_labels._toc_label_key``)."""
     src: str
     base_dir: str
     label: str
+    key: str
 
 
 @dataclass
@@ -61,10 +76,12 @@ class SourceTitles:
 
     ``documents`` maps a document key (see :func:`_doc_key`) to its original
     ``(title, first heading)``, both whitespace-normalized (None when absent).
-    ``toc`` maps a document key to the TOC entries that point at it.
+    ``toc`` maps a document key to the TOC entries that point at it, and
+    ``lines`` to the original lines of text of the document.
     """
     documents: Dict[str, Tuple[Optional[str], Optional[str]]] = field(default_factory=dict)
     toc: Dict[str, List[TocEntry]] = field(default_factory=dict)
+    lines: Dict[str, List[str]] = field(default_factory=dict)
 
 
 def _doc_key(path: str) -> str:
@@ -116,6 +133,7 @@ def capture_source_titles(
         title_el = _find_head_title(root)
         title = _normalized_element_text(title_el) if title_el is not None else None
         source.documents[_doc_key(path)] = (title, _extract_first_heading_text(root))
+        source.lines[_doc_key(path)] = _document_lines(root)
 
     for entry in _ncx_entries(opf_dir) + _nav_entries(opf_dir, opf_tree, book_root):
         href, _fragment = _split_ncx_src(entry.src)
@@ -142,7 +160,8 @@ def _ncx_entries(opf_dir: str) -> List[TocEntry]:
                 continue
             label = _normalize(text_el.text)
             if label:
-                entries.append(TocEntry(content_el.get("src"), opf_dir, label))
+                entries.append(TocEntry(content_el.get("src"), opf_dir, label,
+                                        _toc_label_key(ncx_path, text_el)))
     return entries
 
 
@@ -173,19 +192,82 @@ def _nav_entries(opf_dir: str, opf_tree: etree._ElementTree,
                 continue
             label = _normalized_element_text(anchor)
             if anchor.get("href") and label:
-                entries.append(TocEntry(anchor.get("href"), nav_dir, label))
+                entries.append(TocEntry(anchor.get("href"), nav_dir, label,
+                                        _toc_label_key(nav_path, anchor)))
     return entries
+
+
+def _document_lines(doc_root: etree._Element) -> List[str]:
+    """Text of every innermost heading, paragraph or div, in document order."""
+    texts = (_INVISIBLE_RE.sub("", _normalized_element_text(block) or "")
+             for block in doc_root.iter(*_LINE_TAGS)
+             if next(block.iterdescendants(*_LINE_TAGS), None) is None)
+    return [text for text in texts if text]
+
+
+def _find_label(label: str, lines: List[str]) -> Optional[Tuple[int, Tuple[str, ...]]]:
+    """Where ``lines`` spell ``label``: first line, separators between lines.
+
+    Returns None unless exactly one run of consecutive lines makes up the
+    whole label, with only punctuation and spaces added between them.
+    """
+    label = _INVISIBLE_RE.sub("", label)
+    found = None
+    for first, line in enumerate(lines):
+        if not label.lower().startswith(line.lower()):
+            continue
+        for end in range(first + 1, min(first + _MAX_LABEL_LINES, len(lines)) + 1):
+            match = re.fullmatch(r"([\W_]*)".join(map(re.escape, lines[first:end])),
+                                 label, re.IGNORECASE)
+            if match and found:
+                return None
+            if match:
+                found = first, match.groups()
+    return found
+
+
+def translate_toc_labels(
+    docs: Dict[str, etree._Element],
+    source: SourceTitles,
+) -> Dict[str, Optional[str]]:
+    """The translated TOC labels that the source text spells, by label key.
+
+    Many books put a chapter's number and title in two blocks and show both in
+    the TOC. The first heading alone ("Chapter 1") would drop the title, so
+    the label is put together again from the same lines of the translation.
+    When the translation has another number of lines (Plain Text Mode,
+    bilingual output), such a label maps to None: it is kept as it is.
+    Labels that are not in the result are left to the heading lookup of
+    ``toc_labels``.
+    """
+    labels: Dict[str, Optional[str]] = {}
+    for path, doc_root in docs.items():
+        key = _doc_key(path)
+        lines, translated = source.lines.get(key, []), _document_lines(doc_root)
+        for entry in source.toc.get(key, ()):
+            first, separators = _find_label(entry.label, lines) or (None, ())
+            if first is None:
+                continue
+            if len(lines) == len(translated):
+                labels[entry.key] = clean_residual_tag_placeholders(
+                    translated[first] + "".join(
+                        map("".join, zip(separators, translated[first + 1:]))))
+            elif separators:
+                labels[entry.key] = None
+    return labels
 
 
 def localize_head_titles(
     docs: Dict[str, etree._Element],
     source: SourceTitles,
     log_callback: Optional[Callable] = None,
+    labels: Optional[Dict[str, Optional[str]]] = None,
 ) -> int:
     """Set each translated document's ``<title>`` per the module rule.
 
     ``docs`` are the translated trees (failed documents excluded, as for the
-    TOC labels). Returns how many titles were changed.
+    TOC labels), ``labels`` the result of :func:`translate_toc_labels`.
+    Returns how many titles were changed.
     """
     docs_by_key = {_doc_key(path): doc for path, doc in docs.items()}
     updated = 0
@@ -204,7 +286,11 @@ def localize_head_titles(
             for entry in source.toc.get(key, ()):
                 if entry.label != original_title:
                     continue
-                new_title = _get_translated_title_for_src(entry.src, entry.base_dir, docs_by_key)
+                if labels and entry.key in labels:
+                    new_title = labels[entry.key]
+                else:
+                    new_title = _get_translated_title_for_src(
+                        entry.src, entry.base_dir, docs_by_key)
                 if new_title:
                     break
 

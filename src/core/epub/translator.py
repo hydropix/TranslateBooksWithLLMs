@@ -32,7 +32,12 @@ from .book_postprocess import (
     write_output_epub,
 )
 from .book_state import BookRunState
-from .head_titles import SourceTitles, capture_source_titles, localize_head_titles
+from .head_titles import (
+    SourceTitles,
+    capture_source_titles,
+    localize_head_titles,
+    translate_toc_labels,
+)
 from .lang_support import apply_target_language_to_xhtml_directory
 from .llm_setup import (
     create_context_manager,
@@ -96,7 +101,7 @@ async def translate_epub_file(job: JobConfig, ctx: JobContext) -> JobResult:
         try:
             # 1-4. Extract, parse the manifest, translate every file (resuming
             # from the checkpoint) and write the kept documents back.
-            manifest_data, book = await _translate_book(run, temp_dir)
+            manifest_data, book, toc_labels = await _translate_book(run, temp_dir)
             opf_dir, opf_tree = manifest_data['opf_dir'], manifest_data['opf_tree']
 
             # 4.5. Update NCX table-of-contents labels from translated XHTML
@@ -106,7 +111,8 @@ async def translate_epub_file(job: JobConfig, ctx: JobContext) -> JobResult:
             # entries keep the original label.
             toc_docs = toc_source_docs(book)
             update_ncx_toc_labels_from_translated_docs(
-                opf_dir=opf_dir, parsed_xhtml_docs=toc_docs, log_callback=run.log_callback)
+                opf_dir=opf_dir, parsed_xhtml_docs=toc_docs, log_callback=run.log_callback,
+                labels=toc_labels)
 
             # 4.6. Update the EPUB3 navigation document (nav.xhtml) TOC links
             # the same way. EPUB3 readers build their TOC from this document
@@ -114,7 +120,7 @@ async def translate_epub_file(job: JobConfig, ctx: JobContext) -> JobResult:
             # source-language titles even though the body is translated.
             update_nav_toc_labels_from_translated_docs(
                 opf_dir=opf_dir, opf_tree=opf_tree, parsed_xhtml_docs=toc_docs,
-                log_callback=run.log_callback)
+                log_callback=run.log_callback, labels=toc_labels)
 
             # 4.7. Append the attribution page to the end of the spine. Runs before
             # the metadata write (step 5) so the manifest and spine edits are
@@ -252,7 +258,8 @@ def _build_run(job: JobConfig, ctx: JobContext) -> EpubRun:
 
 
 async def _translate_book(run: EpubRun, temp_dir: str):
-    """Steps 1-4: ``(manifest_data, BookRunState)`` after the files are written."""
+    """Steps 1-4: ``(manifest_data, BookRunState, translated TOC labels)`` after
+    the files are written."""
     # 1. Extract EPUB
     extract_epub(run.job.input_path, temp_dir, run.log_callback)
 
@@ -297,8 +304,11 @@ async def _translate_book(run: EpubRun, temp_dir: str):
     # 3.5. Localize each document's <head><title> from its translated first
     # heading or TOC label, when the source title is that same text (no LLM
     # call). Cosmetic: must never fail the job.
+    toc_labels = {}
     try:
-        localize_head_titles(toc_source_docs(book), source_titles, run.log_callback)
+        toc_docs = toc_source_docs(book)
+        toc_labels = translate_toc_labels(toc_docs, source_titles)
+        localize_head_titles(toc_docs, source_titles, run.log_callback, toc_labels)
     except Exception as e_title:
         run.log("epub_head_titles_failed",
                 f"⚠️ Document title localization failed and was skipped: {e_title}")
@@ -306,4 +316,4 @@ async def _translate_book(run: EpubRun, temp_dir: str):
     # 4. Save translated files
     await save_translated_files(parsed_xhtml_docs=book.parsed_docs,
                                 log_callback=run.log_callback)
-    return manifest_data, book
+    return manifest_data, book, toc_labels

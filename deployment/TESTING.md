@@ -293,7 +293,7 @@ curl -X POST http://localhost:5000/api/translate \
 
 ## CI/CD Integration
 
-The GitHub Actions workflow ([.github/workflows/docker-test.yml](.github/workflows/docker-test.yml)) automatically tests:
+The GitHub Actions workflow ([.github/workflows/docker-test.yml](../.github/workflows/docker-test.yml)) automatically tests:
 
 ✅ Docker image builds successfully
 ✅ Container starts without errors
@@ -323,7 +323,7 @@ The GitHub Actions workflow ([.github/workflows/docker-test.yml](.github/workflo
 
 ### Test Checkpoint/Resume Feature
 
-See [DOCKER_DEPLOYMENT.md](DOCKER_DEPLOYMENT.md#checkpoint-and-resume-system) for checkpoint testing procedures.
+See [DOCKER_DEPLOYMENT.md](../docs/DOCKER_DEPLOYMENT.md#checkpoint-and-resume-system) for checkpoint testing procedures.
 
 ---
 
@@ -360,7 +360,7 @@ If tests fail or you encounter issues:
 
 After successful testing:
 
-- ✅ Deploy to production (see [DOCKER_DEPLOYMENT.md](DOCKER_DEPLOYMENT.md#production-deployment))
+- ✅ Deploy to production (see [DOCKER_DEPLOYMENT.md](../docs/DOCKER_DEPLOYMENT.md#production-deployment))
 - ✅ Configure environment variables
 - ✅ Set up reverse proxy (nginx/Traefik)
 - ✅ Enable HTTPS
